@@ -733,7 +733,7 @@ export default function StudioPage() {
                   <ArrowLeft className="w-4 h-4" />
                 </Link>
                 <h1 className="text-base lg:text-xl font-black tracking-tight text-slate-950">
-                  Clipstoreels{" "}
+                  Clips to Reel{" "}
                   <span className="text-indigo-600 font-bold">Pro</span>
                 </h1>
               </div>

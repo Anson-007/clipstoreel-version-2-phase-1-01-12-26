@@ -64,7 +64,7 @@ export default function HomePage() {
               <Play className="w-3.5 h-3.5 fill-white ml-0.5" />
             </div>
             <span className="text-lg sm:text-xl font-black tracking-tight text-slate-900">
-              Clipstoreels
+              Clips to Reel
             </span>
           </Link>
 
@@ -294,7 +294,7 @@ export default function HomePage() {
             <span>Instant GPU Pipeline</span>
           </div>
           <h2 className="text-2xl md:text-3xl font-black text-slate-950 tracking-tight">
-            How Clipstoreels Works
+            How Clips to Reel Works
           </h2>
           <p className="text-xs md:text-sm text-slate-500 mt-1">
             Drop your media on the left, let the AI route each frame to the
@@ -486,7 +486,7 @@ export default function HomePage() {
         <hr className="border-t border-slate-200/80" />
       </div>
 
-      {/* 7. CLIPSTOREELS PRO WORKSPACE CALLOUT */}
+      {/* 7. CLIPS TO REEL PRO WORKSPACE CALLOUT */}
       <section className="py-8 px-4 sm:px-6 max-w-7xl mx-auto">
         <div className="rounded-3xl bg-slate-950 text-white p-6 sm:p-7 md:p-12 relative overflow-hidden shadow-2xl">
           <div className="absolute -top-24 -right-24 w-96 h-96 bg-purple-600/30 rounded-full blur-[120px] pointer-events-none" />
@@ -503,7 +503,7 @@ export default function HomePage() {
             </h2>
 
             <p className="mt-3 text-slate-400 text-xs md:text-sm leading-relaxed max-w-lg mx-auto sm:mx-0">
-              Open the full <strong>Clipstoreels Editor</strong> to build 9:16
+              Open the full <strong>Clips to Reel Editor</strong> to build 9:16
               reels with 10 custom 3D camera drift moves, 12 spatial
               transitions, Instagram safe-zone overlays, and free music catalog
               streaming.
@@ -522,7 +522,7 @@ export default function HomePage() {
                   </>
                 ) : (
                   <>
-                    Launch Clipstoreels Editor
+                    Launch Clips to Reel Editor
                     <ArrowRight className="w-4 h-4" />
                   </>
                 )}
@@ -646,7 +646,7 @@ export default function HomePage() {
                     onClick={handleGoToStudio}
                     className="hover:text-purple-600 transition-colors cursor-pointer text-left font-medium"
                   >
-                    Clipstoreels Editor
+                    Clips to Reel Editor
                   </button>
                 </li>
                 <li>
@@ -671,7 +671,7 @@ export default function HomePage() {
 
           <div className="mt-10 pt-5 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-400 gap-3 text-center sm:text-left">
             <p>
-              &copy; {new Date().getFullYear()} Clipstoreels. Powered by IntelEra
+              &copy; {new Date().getFullYear()} Clips to Reel. Powered by IntelEra
               AI. All rights reserved.
             </p>
             <p>Built for creators & developers.</p>
