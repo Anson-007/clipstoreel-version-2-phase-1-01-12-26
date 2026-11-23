@@ -64,7 +64,7 @@ export default function HomePage() {
               <Play className="w-3.5 h-3.5 fill-white ml-0.5" />
             </div>
             <span className="text-lg sm:text-xl font-black tracking-tight text-slate-900">
-              ReelStudio
+              Clipstoreels
             </span>
           </Link>
 
@@ -191,7 +191,7 @@ export default function HomePage() {
           </Link>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-4">
           {trendingTemplates.map((tpl: TemplateItem) => (
             <TemplateCard key={tpl.id} tpl={tpl} variant="trending" />
           ))}
@@ -199,24 +199,24 @@ export default function HomePage() {
           {/* TRENDING EXPLORE CARD: Strictly routes to /trends */}
           <Link
             href="/trends"
-            className="group relative flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-rose-200 hover:border-rose-500 bg-rose-50/40 hover:bg-rose-50/80 transition-all duration-300 p-5 text-center shadow-sm hover:shadow-xl sm:hover:-translate-y-2 min-h-[330px] cursor-pointer"
+            className="group relative flex flex-col items-center justify-center rounded-xl sm:rounded-2xl border-2 border-dashed border-rose-200 hover:border-rose-500 bg-rose-50/40 hover:bg-rose-50/80 transition-all duration-300 p-3 sm:p-5 text-center shadow-sm hover:shadow-xl sm:hover:-translate-y-2 min-h-[220px] sm:min-h-[330px] cursor-pointer"
           >
-            <div className="h-12 w-12 rounded-2xl bg-white border border-rose-200 flex items-center justify-center text-rose-500 shadow-sm group-hover:scale-110 group-hover:bg-rose-500 group-hover:text-white transition-all duration-300 mb-3">
-              <TrendingUp className="w-6 h-6 stroke-[2.2]" />
+            <div className="h-10 w-10 sm:h-12 sm:w-12 rounded-2xl bg-white border border-rose-200 flex items-center justify-center text-rose-500 shadow-sm group-hover:scale-110 group-hover:bg-rose-500 group-hover:text-white transition-all duration-300 mb-2.5 sm:mb-3">
+              <TrendingUp className="w-5 h-5 sm:w-6 sm:h-6 stroke-[2.2]" />
             </div>
 
-            <span className="text-[10px] font-bold uppercase tracking-wider text-rose-500 mb-1">
+            <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-rose-500 mb-1">
               Trending Vault
             </span>
-            <h3 className="text-base font-black text-slate-900 tracking-tight">
+            <h3 className="text-sm sm:text-base font-black text-slate-900 tracking-tight">
               Explore Trends...
             </h3>
-            <p className="text-xs text-slate-500 mt-1 max-w-[150px]">
+            <p className="text-[10px] sm:text-xs text-slate-500 mt-1 max-w-[150px]">
               Discover viral audio trends and edit them instantly.
             </p>
 
-            <div className="mt-4 inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white border border-rose-200 text-xs font-bold text-rose-600 shadow-sm group-hover:bg-rose-500 group-hover:text-white group-hover:border-rose-500 transition-colors">
-              Browse Trends <ArrowRight className="w-3.5 h-3.5" />
+            <div className="mt-3 sm:mt-4 inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-xl bg-white border border-rose-200 text-[10px] sm:text-xs font-bold text-rose-600 shadow-sm group-hover:bg-rose-500 group-hover:text-white group-hover:border-rose-500 transition-colors">
+              Browse Trends <ArrowRight className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
             </div>
           </Link>
         </div>
@@ -247,7 +247,7 @@ export default function HomePage() {
           </Link>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-4">
           {featuredTemplates.map((tpl: TemplateItem) => (
             <TemplateCard key={tpl.id} tpl={tpl} variant="featured" />
           ))}
@@ -255,24 +255,24 @@ export default function HomePage() {
           {/* FEATURED 5th CARD: Strictly routes to /templates */}
           <Link
             href="/templates"
-            className="group relative flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-purple-200 hover:border-purple-500 bg-purple-50/40 hover:bg-purple-50/80 transition-all duration-300 p-5 text-center shadow-sm hover:shadow-xl sm:hover:-translate-y-2 min-h-[330px] cursor-pointer"
+            className="group relative flex flex-col items-center justify-center rounded-xl sm:rounded-2xl border-2 border-dashed border-purple-200 hover:border-purple-500 bg-purple-50/40 hover:bg-purple-50/80 transition-all duration-300 p-3 sm:p-5 text-center shadow-sm hover:shadow-xl sm:hover:-translate-y-2 min-h-[220px] sm:min-h-[330px] cursor-pointer"
           >
-            <div className="h-12 w-12 rounded-2xl bg-white border border-purple-200 flex items-center justify-center text-purple-600 shadow-sm group-hover:scale-110 group-hover:bg-purple-600 group-hover:text-white transition-all duration-300 mb-3">
-              <Compass className="w-6 h-6 stroke-[2.2]" />
+            <div className="h-10 w-10 sm:h-12 sm:w-12 rounded-2xl bg-white border border-purple-200 flex items-center justify-center text-purple-600 shadow-sm group-hover:scale-110 group-hover:bg-purple-600 group-hover:text-white transition-all duration-300 mb-2.5 sm:mb-3">
+              <Compass className="w-5 h-5 sm:w-6 sm:h-6 stroke-[2.2]" />
             </div>
 
-            <span className="text-[10px] font-bold uppercase tracking-wider text-purple-600 mb-1">
+            <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-purple-600 mb-1">
               Template Vault
             </span>
-            <h3 className="text-base font-black text-slate-900 tracking-tight">
+            <h3 className="text-sm sm:text-base font-black text-slate-900 tracking-tight">
               Explore More...
             </h3>
-            <p className="text-xs text-slate-500 mt-1 max-w-[150px]">
+            <p className="text-[10px] sm:text-xs text-slate-500 mt-1 max-w-[150px]">
               Discover 15+ viral beat-synced templates & transitions.
             </p>
 
-            <div className="mt-4 inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white border border-purple-200 text-xs font-bold text-purple-700 shadow-sm group-hover:bg-purple-600 group-hover:text-white group-hover:border-purple-600 transition-colors">
-              Browse All <ArrowRight className="w-3.5 h-3.5" />
+            <div className="mt-3 sm:mt-4 inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-xl bg-white border border-purple-200 text-[10px] sm:text-xs font-bold text-purple-700 shadow-sm group-hover:bg-purple-600 group-hover:text-white group-hover:border-purple-600 transition-colors">
+              Browse All <ArrowRight className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
             </div>
           </Link>
         </div>
@@ -294,7 +294,7 @@ export default function HomePage() {
             <span>Instant GPU Pipeline</span>
           </div>
           <h2 className="text-2xl md:text-3xl font-black text-slate-950 tracking-tight">
-            How ReelStudio Works
+            How Clipstoreels Works
           </h2>
           <p className="text-xs md:text-sm text-slate-500 mt-1">
             Drop your media on the left, let the AI route each frame to the
@@ -486,7 +486,7 @@ export default function HomePage() {
         <hr className="border-t border-slate-200/80" />
       </div>
 
-      {/* 7. REELSTUDIO PRO WORKSPACE CALLOUT */}
+      {/* 7. CLIPSTOREELS PRO WORKSPACE CALLOUT */}
       <section className="py-8 px-4 sm:px-6 max-w-7xl mx-auto">
         <div className="rounded-3xl bg-slate-950 text-white p-6 sm:p-7 md:p-12 relative overflow-hidden shadow-2xl">
           <div className="absolute -top-24 -right-24 w-96 h-96 bg-purple-600/30 rounded-full blur-[120px] pointer-events-none" />
@@ -503,7 +503,7 @@ export default function HomePage() {
             </h2>
 
             <p className="mt-3 text-slate-400 text-xs md:text-sm leading-relaxed max-w-lg mx-auto sm:mx-0">
-              Open the full <strong>ReelStudio Editor</strong> to build 9:16
+              Open the full <strong>Clipstoreels Editor</strong> to build 9:16
               reels with 10 custom 3D camera drift moves, 12 spatial
               transitions, Instagram safe-zone overlays, and free music catalog
               streaming.
@@ -522,7 +522,7 @@ export default function HomePage() {
                   </>
                 ) : (
                   <>
-                    Launch ReelStudio Editor
+                    Launch Clipstoreels Editor
                     <ArrowRight className="w-4 h-4" />
                   </>
                 )}
@@ -646,7 +646,7 @@ export default function HomePage() {
                     onClick={handleGoToStudio}
                     className="hover:text-purple-600 transition-colors cursor-pointer text-left font-medium"
                   >
-                    ReelStudio Editor
+                    Clipstoreels Editor
                   </button>
                 </li>
                 <li>
@@ -671,7 +671,7 @@ export default function HomePage() {
 
           <div className="mt-10 pt-5 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-400 gap-3 text-center sm:text-left">
             <p>
-              &copy; {new Date().getFullYear()} ReelStudio. Powered by IntelEra
+              &copy; {new Date().getFullYear()} Clipstoreels. Powered by IntelEra
               AI. All rights reserved.
             </p>
             <p>Built for creators & developers.</p>

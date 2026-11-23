@@ -12,9 +12,9 @@
 /build
 /dist
 
-# Remotion local bundles & rendered MP4 output files
+# Remotion local rendered output & stray root-level videos
 /public/renders/
-*.mp4
+/*.mp4
 
 # Environment variables & local secrets
 .env

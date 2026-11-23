@@ -139,13 +139,13 @@ export default function TrendsGalleryPage() {
               </button>
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 xl:grid-cols-5 gap-4">
+            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 xl:grid-cols-5 gap-2.5 sm:gap-4">
               {filteredTemplates.map((tpl) => (
                 <TemplateCard key={tpl.id} tpl={tpl} variant="trending" />
               ))}
 
               {/* COMING SOON CARD */}
-              <div className="group relative flex flex-col rounded-2xl bg-slate-50/50 backdrop-blur-sm border-2 border-dashed border-rose-200 shadow-sm overflow-hidden items-center justify-center min-h-[250px] aspect-[9/13.5] cursor-default transition-all hover:bg-rose-50/40 hover:border-rose-300">
+              <div className="group relative flex flex-col rounded-xl sm:rounded-2xl bg-slate-50/50 backdrop-blur-sm border-2 border-dashed border-rose-200 shadow-sm overflow-hidden items-center justify-center min-h-[200px] sm:min-h-[250px] aspect-[9/13.5] cursor-default transition-all hover:bg-rose-50/40 hover:border-rose-300">
                 <div className="flex flex-col items-center gap-3 p-4 text-center opacity-70 group-hover:opacity-100 transition-opacity">
                   <div className="h-10 w-10 rounded-full bg-rose-100 flex items-center justify-center shadow-inner">
                     <Clock className="w-4 h-4 text-rose-500" />

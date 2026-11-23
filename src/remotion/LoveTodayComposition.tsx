@@ -168,7 +168,7 @@ export const LoveTodayComposition: React.FC<LoveTodayProps> = ({
       <Sequence from={0} durationInFrames={BASE_DURATION}>
         {!muteAudio && (
           <Audio
-            src={staticFile("audio/Love today.mp3")}
+            src={staticFile("audio/LIK.mp3")}
             volume={(f) =>
               showOutro
                 ? interpolate(
@@ -210,7 +210,7 @@ export const LoveTodayComposition: React.FC<LoveTodayProps> = ({
                     ? "optical-dissolve"
                     : "double-exposure"
                 }
-                maskId={`love-today-cut-${activeSlideIndex}`}
+                maskId={`lik-cut-${activeSlideIndex}`}
                 targetScale={slideScale}
               />
             </AbsoluteFill>

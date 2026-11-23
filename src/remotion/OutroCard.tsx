@@ -34,6 +34,12 @@ export interface OutroProps {
   animSpeed?: number;
   contactTextSize?: number;
   socialTextSize?: number;
+  /** Multiplier for logo size (e.g. 0.5 to 2.0, default 1) */
+  logoScaleMultiplier?: number;
+  /** Vertical shift in 1080p-baseline px (-400 to +400, default 0) */
+  logoOffsetY?: number;
+  /** Background overlay darkness (0 to 0.9, default 0.7) */
+  bgDimOpacity?: number;
 }
 
 export const PRESET_GRADIENTS = [
@@ -57,9 +63,14 @@ export const OutroCard: React.FC<OutroProps> = ({
   animSpeed = 25,
   contactTextSize = 30,
   socialTextSize = 35,
+  logoScaleMultiplier = 1,
+  logoOffsetY = 0,
+  bgDimOpacity = 0.7,
 }) => {
   const frame = useCurrentFrame();
-  const { fps } = useVideoConfig();
+  const { fps, width } = useVideoConfig();
+  const resScale = width / 1080;
+  const s = (px: number) => px * resScale;
 
   const safeBg = bgUrl;
 
@@ -72,20 +83,18 @@ export const OutroCard: React.FC<OutroProps> = ({
     config: { damping: 12, stiffness: 150 },
   });
 
-  const logoScale =
-    logoAnim === "spring" || logoAnim === "spin"
-      ? baseSpring
-      : logoAnim === "fade"
-        ? 1
-        : 1;
+  const animScale =
+    logoAnim === "spring" || logoAnim === "spin" ? baseSpring : 1;
   const logoOpacity =
     logoAnim === "fade"
       ? interpolate(frame, [10, 10 + animSpeed], [0, 1], {
           extrapolateRight: "clamp",
         })
       : 1;
-  const logoTranslate =
+  const dropOffset =
     logoAnim === "drop" ? interpolate(baseSpring, [0, 1], [-400, 0]) : 0;
+  const totalLogoY = s(dropOffset);
+  const stackOffsetY = s(logoOffsetY);
   const logoRotate =
     logoAnim === "spin" ? interpolate(baseSpring, [0, 1], [-180, 0]) : 0;
 
@@ -98,9 +107,11 @@ export const OutroCard: React.FC<OutroProps> = ({
   );
   const textTranslate =
     textAnim === "slideUp"
-      ? interpolate(frame, [textStart, textStart + animSpeed], [50, 0], {
-          extrapolateRight: "clamp",
-        })
+      ? s(
+          interpolate(frame, [textStart, textStart + animSpeed], [50, 0], {
+            extrapolateRight: "clamp",
+          }),
+        )
       : 0;
   const textScale =
     textAnim === "scale"
@@ -115,7 +126,10 @@ export const OutroCard: React.FC<OutroProps> = ({
     config: { damping: 14, stiffness: 130 },
   });
 
-  const InstagramIcon = ({ color = "white", size = socialTextSize }) => (
+  const scaledContactSize = s(contactTextSize);
+  const scaledSocialSize = s(socialTextSize);
+
+  const InstagramIcon = ({ color = "white", size = scaledSocialSize }) => (
     <svg
       xmlns="http://www.w3.org/2000/svg"
       width={size}
@@ -138,49 +152,53 @@ export const OutroCard: React.FC<OutroProps> = ({
     rounded = 30,
     bg = "white",
     border = "none",
-  }) => (
-    <div
-      style={{
-        transform: `scale(${logoScale}) translateY(${logoTranslate}px) rotate(${logoRotate}deg)`,
-        opacity: logoOpacity,
-      }}
-    >
-      {logoUrl ? (
-        // FIXED: Using standard HTML img instead of Remotion Img to prevent blob decode crashes
-        <img
-          src={logoUrl}
-          style={{
-            width: size,
-            height: size,
-            objectFit: "contain",
-            borderRadius: rounded,
-            backgroundColor: bg,
-            border,
-            padding: size * 0.05,
-          }}
-          alt="Logo"
-        />
-      ) : (
-        <div
-          style={{
-            width: size,
-            height: size,
-            backgroundColor: bg,
-            border,
-            borderRadius: rounded,
-            display: "flex",
-            justifyContent: "center",
-            alignItems: "center",
-            color: "#0f172a",
-            fontSize: size * 0.1,
-            fontWeight: "bold",
-          }}
-        >
-          LOGO
-        </div>
-      )}
-    </div>
-  );
+  }) => {
+    const scaledSize = s(size * logoScaleMultiplier);
+    const scaledRounded = s(rounded * logoScaleMultiplier);
+    return (
+      <div
+        style={{
+          transform: `translateY(${totalLogoY}px) scale(${animScale}) rotate(${logoRotate}deg)`,
+          opacity: logoOpacity,
+          flexShrink: 0,
+        }}
+      >
+        {logoUrl ? (
+          <img
+            src={logoUrl}
+            style={{
+              width: scaledSize,
+              height: scaledSize,
+              objectFit: "contain",
+              borderRadius: scaledRounded,
+              backgroundColor: bg,
+              border,
+              padding: scaledSize * 0.05,
+            }}
+            alt="Logo"
+          />
+        ) : (
+          <div
+            style={{
+              width: scaledSize,
+              height: scaledSize,
+              backgroundColor: bg,
+              border,
+              borderRadius: scaledRounded,
+              display: "flex",
+              justifyContent: "center",
+              alignItems: "center",
+              color: "#0f172a",
+              fontSize: scaledSize * 0.1,
+              fontWeight: "bold",
+            }}
+          >
+            LOGO
+          </div>
+        )}
+      </div>
+    );
+  };
 
   const renderTextContent = (color: string) => (
     <div
@@ -195,7 +213,7 @@ export const OutroCard: React.FC<OutroProps> = ({
       <div
         style={{
           color,
-          fontSize: contactTextSize,
+          fontSize: scaledContactSize,
           fontWeight: "500",
           whiteSpace: "pre-line",
           lineHeight: 1.5,
@@ -210,14 +228,13 @@ export const OutroCard: React.FC<OutroProps> = ({
   const renderBackground = (blur: boolean = false) => {
     if (!safeBg) return <AbsoluteFill style={{ backgroundColor: "#1e293b" }} />;
     return (
-      // FIXED: Using standard HTML img
       <img
         src={safeBg}
         style={{
           width: "100%",
           height: "100%",
           objectFit: "cover",
-          filter: blur ? "blur(20px) scale(1.1)" : "none",
+          filter: blur ? `blur(${s(20)}px) scale(1.1)` : "none",
           position: "absolute",
           inset: 0,
         }}
@@ -230,13 +247,19 @@ export const OutroCard: React.FC<OutroProps> = ({
     return (
       <AbsoluteFill style={{ backgroundColor: "#000", opacity: bgOpacity }}>
         {renderBackground()}
-        <AbsoluteFill style={{ backgroundColor: "rgba(0, 0, 0, 0.7)" }} />
+        <AbsoluteFill
+          style={{
+            backgroundColor: `rgba(0, 0, 0, ${Math.max(0, Math.min(0.95, bgDimOpacity))})`,
+          }}
+        />
         <AbsoluteFill
           style={{
             justifyContent: "center",
             alignItems: "center",
             textAlign: "center",
-            gap: 50,
+            gap: s(50),
+            padding: s(60),
+            transform: `translateY(${stackOffsetY}px)`,
           }}
         >
           <RenderLogo />
@@ -246,17 +269,17 @@ export const OutroCard: React.FC<OutroProps> = ({
               transform: `scale(${socialSpring})`,
               display: "flex",
               alignItems: "center",
-              gap: 15,
+              gap: s(15),
               backgroundColor: "rgba(255,255,255,0.15)",
-              padding: "20px 40px",
-              borderRadius: 100,
-              border: "2px solid rgba(255,255,255,0.2)",
+              padding: `${s(20)}px ${s(40)}px`,
+              borderRadius: s(100),
+              border: `${s(2)}px solid rgba(255,255,255,0.2)`,
             }}
           >
             <InstagramIcon />
             <span
               style={{
-                fontSize: socialTextSize,
+                fontSize: scaledSocialSize,
                 fontWeight: "bold",
                 color: "white",
               }}
@@ -275,24 +298,30 @@ export const OutroCard: React.FC<OutroProps> = ({
         {renderBackground(true)}
         <AbsoluteFill
           style={{
+            backgroundColor: `rgba(0, 0, 0, ${Math.max(0, Math.min(0.85, bgDimOpacity * 0.5))})`,
+          }}
+        />
+        <AbsoluteFill
+          style={{
             justifyContent: "center",
             alignItems: "center",
-            padding: 60,
+            padding: s(60),
+            transform: `translateY(${stackOffsetY}px)`,
           }}
         >
           <div
             style={{
               width: "100%",
-              padding: "80px 40px",
+              padding: `${s(80)}px ${s(40)}px`,
               backgroundColor: "rgba(255,255,255,0.1)",
-              backdropFilter: "blur(40px)",
-              borderRadius: 60,
-              border: "2px solid rgba(255,255,255,0.3)",
+              backdropFilter: `blur(${s(40)}px)`,
+              borderRadius: s(60),
+              border: `${s(2)}px solid rgba(255,255,255,0.3)`,
               display: "flex",
               flexDirection: "column",
               alignItems: "center",
-              gap: 40,
-              boxShadow: "0 30px 60px rgba(0,0,0,0.3)",
+              gap: s(40),
+              boxShadow: `0 ${s(30)}px ${s(60)}px rgba(0,0,0,0.3)`,
             }}
           >
             <RenderLogo size={300} rounded={150} />
@@ -302,13 +331,13 @@ export const OutroCard: React.FC<OutroProps> = ({
                 transform: `scale(${socialSpring})`,
                 display: "flex",
                 alignItems: "center",
-                gap: 12,
+                gap: s(12),
               }}
             >
-              <InstagramIcon size={socialTextSize} />
+              <InstagramIcon size={scaledSocialSize} />
               <span
                 style={{
-                  fontSize: socialTextSize,
+                  fontSize: scaledSocialSize,
                   fontWeight: "bold",
                   color: "white",
                 }}
@@ -345,11 +374,12 @@ export const OutroCard: React.FC<OutroProps> = ({
             justifyContent: "center",
             alignItems: "center",
             textAlign: "center",
-            padding: 60,
-            gap: 40,
+            padding: s(60),
+            gap: s(40),
+            transform: `translateY(${stackOffsetY}px)`,
           }}
         >
-          <div style={{ marginTop: -200 }}>
+          <div style={{ marginTop: s(-200) }}>
             <RenderLogo size={300} rounded={40} />
           </div>
           {renderTextContent("#cbd5e1")}
@@ -358,12 +388,12 @@ export const OutroCard: React.FC<OutroProps> = ({
               transform: `scale(${socialSpring})`,
               display: "flex",
               alignItems: "center",
-              gap: 15,
+              gap: s(15),
               color: "#38bdf8",
             }}
           >
             <InstagramIcon color="#38bdf8" />
-            <span style={{ fontSize: socialTextSize, fontWeight: "bold" }}>
+            <span style={{ fontSize: scaledSocialSize, fontWeight: "bold" }}>
               {socialHandle}
             </span>
           </div>
@@ -379,9 +409,10 @@ export const OutroCard: React.FC<OutroProps> = ({
           style={{
             justifyContent: "center",
             alignItems: "center",
-            padding: 60,
-            gap: 50,
+            padding: s(60),
+            gap: s(50),
             textAlign: "center",
+            transform: `translateY(${stackOffsetY}px)`,
           }}
         >
           <RenderLogo size={400} rounded={50} />
@@ -389,12 +420,12 @@ export const OutroCard: React.FC<OutroProps> = ({
             style={{
               opacity: textOpacity,
               transform: `translateY(${textTranslate}px) scale(${textScale})`,
-              fontSize: contactTextSize,
+              fontSize: scaledContactSize,
               fontWeight: "900",
               whiteSpace: "pre-line",
               lineHeight: 1.2,
               textTransform: "uppercase",
-              letterSpacing: 2,
+              letterSpacing: s(2),
               color: "white",
             }}
           >
@@ -405,15 +436,15 @@ export const OutroCard: React.FC<OutroProps> = ({
               transform: `scale(${socialSpring})`,
               display: "flex",
               alignItems: "center",
-              gap: 20,
+              gap: s(20),
               backgroundColor: "white",
               color: "#4f46e5",
-              padding: "20px 50px",
-              borderRadius: 20,
+              padding: `${s(20)}px ${s(50)}px`,
+              borderRadius: s(20),
             }}
           >
-            <InstagramIcon color="#4f46e5" size={socialTextSize} />
-            <span style={{ fontSize: socialTextSize, fontWeight: "900" }}>
+            <InstagramIcon color="#4f46e5" size={scaledSocialSize} />
+            <span style={{ fontSize: scaledSocialSize, fontWeight: "900" }}>
               {socialHandle}
             </span>
           </div>
@@ -430,66 +461,75 @@ export const OutroCard: React.FC<OutroProps> = ({
           opacity: bgOpacity,
           justifyContent: "center",
           alignItems: "center",
-          padding: "100px 60px",
+          padding: `${s(100)}px ${s(60)}px`,
           textAlign: "center",
         }}
       >
         <div
           style={{
-            border: "2px solid #d4af37",
+            border: `${s(2)}px solid #d4af37`,
             position: "absolute",
-            top: 40,
-            bottom: 40,
-            left: 40,
-            right: 40,
+            top: s(40),
+            bottom: s(40),
+            left: s(40),
+            right: s(40),
             opacity: textOpacity,
           }}
         />
-        <h2
-          style={{
-            color: "#d4af37",
-            opacity: textOpacity,
-            transform: `translateY(${textTranslate}px)`,
-            fontSize: 50,
-            fontWeight: "bold",
-            letterSpacing: 4,
-            margin: "0 0 60px 0",
-          }}
-        >
-          THANKS FOR
-          <br />
-          WATCHING!
-        </h2>
-        <RenderLogo
-          size={260}
-          rounded={130}
-          bg="#18181b"
-          border="4px solid #d4af37"
-        />
-        <h3
-          style={{
-            color: "#d4af37",
-            transform: `scale(${socialSpring})`,
-            fontSize: socialTextSize,
-            fontWeight: "bold",
-            margin: "60px 0 20px 0",
-          }}
-        >
-          FOLLOW
-          <br />
-          {socialHandle}
-        </h3>
         <div
           style={{
-            transform: `scale(${socialSpring})`,
             display: "flex",
-            gap: 20,
-            marginBottom: 50,
+            flexDirection: "column",
+            alignItems: "center",
+            transform: `translateY(${stackOffsetY}px)`,
           }}
         >
-          <InstagramIcon color="#d4af37" size={socialTextSize} />
+          <h2
+            style={{
+              color: "#d4af37",
+              opacity: textOpacity,
+              transform: `translateY(${textTranslate}px)`,
+              fontSize: s(50),
+              fontWeight: "bold",
+              letterSpacing: s(4),
+              margin: `0 0 ${s(60)}px 0`,
+            }}
+          >
+            THANKS FOR
+            <br />
+            WATCHING!
+          </h2>
+          <RenderLogo
+            size={260}
+            rounded={130}
+            bg="#18181b"
+            border={`${s(4)}px solid #d4af37`}
+          />
+          <h3
+            style={{
+              color: "#d4af37",
+              transform: `scale(${socialSpring})`,
+              fontSize: scaledSocialSize,
+              fontWeight: "bold",
+              margin: `${s(60)}px 0 ${s(20)}px 0`,
+            }}
+          >
+            FOLLOW
+            <br />
+            {socialHandle}
+          </h3>
+          <div
+            style={{
+              transform: `scale(${socialSpring})`,
+              display: "flex",
+              gap: s(20),
+              marginBottom: s(50),
+            }}
+          >
+            <InstagramIcon color="#d4af37" size={scaledSocialSize} />
+          </div>
+          {renderTextContent("#a1a1aa")}
         </div>
-        {renderTextContent("#a1a1aa")}
       </AbsoluteFill>
     );
   }
@@ -502,7 +542,7 @@ export const OutroCard: React.FC<OutroProps> = ({
           opacity: bgOpacity,
           justifyContent: "center",
           alignItems: "center",
-          padding: 80,
+          padding: s(80),
           textAlign: "center",
         }}
       >
@@ -512,9 +552,9 @@ export const OutroCard: React.FC<OutroProps> = ({
             xmlns="http://www.w3.org/2000/svg"
             style={{
               position: "absolute",
-              top: -100,
-              right: -100,
-              width: 800,
+              top: s(-100),
+              right: s(-100),
+              width: s(800),
               transform: "rotate(45deg)",
             }}
           >
@@ -524,46 +564,55 @@ export const OutroCard: React.FC<OutroProps> = ({
             />
           </svg>
         </AbsoluteFill>
-        <h2
-          style={{
-            color: "#5c4033",
-            opacity: textOpacity,
-            transform: `translateY(${textTranslate}px)`,
-            fontSize: 55,
-            fontWeight: "800",
-            letterSpacing: 2,
-            margin: "0 0 50px 0",
-          }}
-        >
-          THANKS FOR
-          <br />
-          WATCHING
-        </h2>
-        <RenderLogo size={280} rounded={140} bg="transparent" />
-        <h3
-          style={{
-            color: "#5c4033",
-            transform: `scale(${socialSpring})`,
-            fontSize: socialTextSize,
-            fontWeight: "800",
-            margin: "50px 0 20px 0",
-          }}
-        >
-          FOLLOW
-          <br />
-          {socialHandle}
-        </h3>
         <div
           style={{
-            transform: `scale(${socialSpring})`,
             display: "flex",
-            gap: 20,
-            marginBottom: 40,
+            flexDirection: "column",
+            alignItems: "center",
+            transform: `translateY(${stackOffsetY}px)`,
           }}
         >
-          <InstagramIcon color="#5c4033" size={socialTextSize} />
+          <h2
+            style={{
+              color: "#5c4033",
+              opacity: textOpacity,
+              transform: `translateY(${textTranslate}px)`,
+              fontSize: s(55),
+              fontWeight: "800",
+              letterSpacing: s(2),
+              margin: `0 0 ${s(50)}px 0`,
+            }}
+          >
+            THANKS FOR
+            <br />
+            WATCHING
+          </h2>
+          <RenderLogo size={280} rounded={140} bg="transparent" />
+          <h3
+            style={{
+              color: "#5c4033",
+              transform: `scale(${socialSpring})`,
+              fontSize: scaledSocialSize,
+              fontWeight: "800",
+              margin: `${s(50)}px 0 ${s(20)}px 0`,
+            }}
+          >
+            FOLLOW
+            <br />
+            {socialHandle}
+          </h3>
+          <div
+            style={{
+              transform: `scale(${socialSpring})`,
+              display: "flex",
+              gap: s(20),
+              marginBottom: s(40),
+            }}
+          >
+            <InstagramIcon color="#5c4033" size={scaledSocialSize} />
+          </div>
+          {renderTextContent("#5c4033")}
         </div>
-        {renderTextContent("#5c4033")}
       </AbsoluteFill>
     );
   }
@@ -574,7 +623,7 @@ export const OutroCard: React.FC<OutroProps> = ({
         style={{
           backgroundColor: "#1e293b",
           opacity: bgOpacity,
-          padding: 80,
+          padding: s(80),
           textAlign: "center",
           display: "flex",
           flexDirection: "column",
@@ -585,10 +634,10 @@ export const OutroCard: React.FC<OutroProps> = ({
             color: "#e2e8f0",
             opacity: textOpacity,
             transform: `translateY(${textTranslate}px)`,
-            fontSize: 45,
+            fontSize: s(45),
             fontWeight: "600",
-            letterSpacing: 4,
-            marginTop: 40,
+            letterSpacing: s(4),
+            marginTop: s(40),
             marginBottom: "auto",
           }}
         >
@@ -602,6 +651,7 @@ export const OutroCard: React.FC<OutroProps> = ({
             display: "flex",
             flexDirection: "column",
             alignItems: "center",
+            transform: `translateY(${stackOffsetY}px)`,
           }}
         >
           <RenderLogo size={320} bg="transparent" rounded={20} />
@@ -609,10 +659,10 @@ export const OutroCard: React.FC<OutroProps> = ({
             style={{
               color: "#38bdf8",
               transform: `scale(${socialSpring})`,
-              fontSize: socialTextSize,
+              fontSize: scaledSocialSize,
               fontWeight: "bold",
-              marginTop: 60,
-              marginBottom: 20,
+              marginTop: s(60),
+              marginBottom: s(20),
             }}
           >
             FOLLOW
@@ -623,10 +673,10 @@ export const OutroCard: React.FC<OutroProps> = ({
             style={{
               transform: `scale(${socialSpring})`,
               display: "flex",
-              gap: 20,
+              gap: s(20),
             }}
           >
-            <InstagramIcon color="#38bdf8" size={socialTextSize} />
+            <InstagramIcon color="#38bdf8" size={scaledSocialSize} />
           </div>
         </div>
         <div
@@ -634,13 +684,13 @@ export const OutroCard: React.FC<OutroProps> = ({
             opacity: textOpacity,
             transform: `translateY(${textTranslate}px) scale(${textScale})`,
             color: "#cbd5e1",
-            fontSize: contactTextSize,
+            fontSize: scaledContactSize,
             lineHeight: 1.8,
             whiteSpace: "pre-line",
             fontWeight: "400",
             marginTop: "auto",
-            borderTop: "2px solid #334155",
-            paddingTop: 40,
+            borderTop: `${s(2)}px solid #334155`,
+            paddingTop: s(40),
           }}
         >
           {contactText}
@@ -656,20 +706,19 @@ export const OutroCard: React.FC<OutroProps> = ({
           backgroundColor: "#020024",
           background: "linear-gradient(180deg, #020024 0%, #15093b 100%)",
           opacity: bgOpacity,
-          padding: 40,
+          padding: s(40),
         }}
       >
         <div
           style={{
             position: "absolute",
-            top: 40,
-            left: 40,
-            right: 40,
-            bottom: 40,
-            border: "4px solid #a855f7",
-            borderRadius: 30,
-            boxShadow:
-              "0 0 40px rgba(168, 85, 247, 0.7), inset 0 0 40px rgba(168, 85, 247, 0.7)",
+            top: s(40),
+            left: s(40),
+            right: s(40),
+            bottom: s(40),
+            border: `${s(4)}px solid #a855f7`,
+            borderRadius: s(30),
+            boxShadow: `0 0 ${s(40)}px rgba(168, 85, 247, 0.7), inset 0 0 ${s(40)}px rgba(168, 85, 247, 0.7)`,
             opacity: textOpacity,
           }}
         />
@@ -678,18 +727,19 @@ export const OutroCard: React.FC<OutroProps> = ({
             justifyContent: "center",
             alignItems: "center",
             textAlign: "center",
+            transform: `translateY(${stackOffsetY}px)`,
           }}
         >
           <h2
             style={{
               color: "#fff",
-              textShadow: "0 0 20px #e879f9",
+              textShadow: `0 0 ${s(20)}px #e879f9`,
               opacity: textOpacity,
               transform: `translateY(${textTranslate}px)`,
-              fontSize: 48,
+              fontSize: s(48),
               fontWeight: "900",
-              letterSpacing: 2,
-              margin: "0 0 50px 0",
+              letterSpacing: s(2),
+              margin: `0 0 ${s(50)}px 0`,
             }}
           >
             THANKS FOR
@@ -699,17 +749,17 @@ export const OutroCard: React.FC<OutroProps> = ({
           <RenderLogo
             size={250}
             bg="rgba(255,255,255,0.05)"
-            border="2px solid #a855f7"
+            border={`${s(2)}px solid #a855f7`}
             rounded={125}
           />
           <h3
             style={{
               color: "#fff",
-              textShadow: "0 0 20px #a855f7",
+              textShadow: `0 0 ${s(20)}px #a855f7`,
               transform: `scale(${socialSpring})`,
-              fontSize: socialTextSize,
+              fontSize: scaledSocialSize,
               fontWeight: "900",
-              margin: "50px 0 30px 0",
+              margin: `${s(50)}px 0 ${s(30)}px 0`,
             }}
           >
             FOLLOW
@@ -725,16 +775,20 @@ export const OutroCard: React.FC<OutroProps> = ({
   if (styleType === "minimalist-light") {
     return (
       <AbsoluteFill
-        style={{ backgroundColor: "#fafafa", opacity: bgOpacity, padding: 40 }}
+        style={{
+          backgroundColor: "#fafafa",
+          opacity: bgOpacity,
+          padding: s(40),
+        }}
       >
         <div
           style={{
             position: "absolute",
-            top: 40,
-            left: 40,
-            right: 40,
-            bottom: 40,
-            border: "1px solid #111",
+            top: s(40),
+            left: s(40),
+            right: s(40),
+            bottom: s(40),
+            border: `${s(1)}px solid #111`,
             opacity: textOpacity,
           }}
         />
@@ -743,6 +797,7 @@ export const OutroCard: React.FC<OutroProps> = ({
             justifyContent: "center",
             alignItems: "center",
             textAlign: "center",
+            transform: `translateY(${stackOffsetY}px)`,
           }}
         >
           <h2
@@ -751,10 +806,10 @@ export const OutroCard: React.FC<OutroProps> = ({
               fontFamily: "Georgia, serif",
               opacity: textOpacity,
               transform: `translateY(${textTranslate}px)`,
-              fontSize: 45,
+              fontSize: s(45),
               fontWeight: "normal",
-              letterSpacing: 1,
-              margin: "0 0 60px 0",
+              letterSpacing: s(1),
+              margin: `0 0 ${s(60)}px 0`,
             }}
           >
             THANK YOU
@@ -767,10 +822,10 @@ export const OutroCard: React.FC<OutroProps> = ({
               color: "#111",
               fontFamily: "Arial, sans-serif",
               transform: `scale(${socialSpring})`,
-              fontSize: socialTextSize,
+              fontSize: scaledSocialSize,
               fontWeight: "400",
-              letterSpacing: 2,
-              margin: "60px 0 20px 0",
+              letterSpacing: s(2),
+              margin: `${s(60)}px 0 ${s(20)}px 0`,
             }}
           >
             FOLLOW
@@ -781,11 +836,11 @@ export const OutroCard: React.FC<OutroProps> = ({
             style={{
               transform: `scale(${socialSpring})`,
               display: "flex",
-              gap: 15,
-              marginBottom: 50,
+              gap: s(15),
+              marginBottom: s(50),
             }}
           >
-            <InstagramIcon color="#111" size={socialTextSize} />
+            <InstagramIcon color="#111" size={scaledSocialSize} />
           </div>
           {renderTextContent("#555")}
         </AbsoluteFill>
@@ -805,16 +860,17 @@ export const OutroCard: React.FC<OutroProps> = ({
           style={{
             justifyContent: "center",
             alignItems: "center",
-            padding: 60,
+            padding: s(60),
             textAlign: "center",
-            gap: 40,
+            gap: s(40),
+            transform: `translateY(${stackOffsetY}px)`,
           }}
         >
           <RenderLogo
             size={320}
             rounded={40}
             bg="rgba(255,255,255,0.1)"
-            border="2px solid rgba(255,255,255,0.3)"
+            border={`${s(2)}px solid rgba(255,255,255,0.3)`}
           />
           {renderTextContent("white")}
           <div
@@ -822,16 +878,16 @@ export const OutroCard: React.FC<OutroProps> = ({
               transform: `scale(${socialSpring})`,
               display: "flex",
               alignItems: "center",
-              gap: 15,
+              gap: s(15),
               backgroundColor: "rgba(0,0,0,0.2)",
-              padding: "20px 40px",
-              borderRadius: 100,
+              padding: `${s(20)}px ${s(40)}px`,
+              borderRadius: s(100),
             }}
           >
             <InstagramIcon color="white" />
             <span
               style={{
-                fontSize: socialTextSize,
+                fontSize: scaledSocialSize,
                 fontWeight: "bold",
                 color: "white",
               }}
@@ -853,9 +909,10 @@ export const OutroCard: React.FC<OutroProps> = ({
           style={{
             justifyContent: "center",
             alignItems: "center",
-            padding: 60,
+            padding: s(60),
             textAlign: "center",
-            gap: 40,
+            gap: s(40),
+            transform: `translateY(${stackOffsetY}px)`,
           }}
         >
           <RenderLogo size={320} rounded={160} bg="white" />
@@ -865,18 +922,18 @@ export const OutroCard: React.FC<OutroProps> = ({
               transform: `scale(${socialSpring})`,
               display: "flex",
               alignItems: "center",
-              gap: 15,
+              gap: s(15),
               backgroundColor: "rgba(255,255,255,0.25)",
-              backdropFilter: "blur(10px)",
-              padding: "20px 40px",
-              borderRadius: 100,
-              boxShadow: "0 10px 30px rgba(0,0,0,0.1)",
+              backdropFilter: `blur(${s(10)}px)`,
+              padding: `${s(20)}px ${s(40)}px`,
+              borderRadius: s(100),
+              boxShadow: `0 ${s(10)}px ${s(30)}px rgba(0,0,0,0.1)`,
             }}
           >
             <InstagramIcon color="white" />
             <span
               style={{
-                fontSize: socialTextSize,
+                fontSize: scaledSocialSize,
                 fontWeight: "bold",
                 color: "white",
               }}
@@ -896,9 +953,10 @@ export const OutroCard: React.FC<OutroProps> = ({
         opacity: bgOpacity,
         justifyContent: "center",
         alignItems: "center",
-        padding: 80,
+        padding: s(80),
         textAlign: "center",
-        gap: 40,
+        gap: s(40),
+        transform: `translateY(${stackOffsetY}px)`,
       }}
     >
       <RenderLogo size={250} bg="#f8fafc" />
@@ -907,21 +965,21 @@ export const OutroCard: React.FC<OutroProps> = ({
         style={{
           transform: `scale(${socialSpring})`,
           opacity: textOpacity,
-          borderTop: "1px solid #e2e8f0",
-          paddingTop: 40,
+          borderTop: `${s(1)}px solid #e2e8f0`,
+          paddingTop: s(40),
           width: "80%",
           display: "flex",
           justifyContent: "center",
           alignItems: "center",
-          gap: 15,
+          gap: s(15),
         }}
       >
-        <InstagramIcon color="#0f172a" size={socialTextSize} />
+        <InstagramIcon color="#0f172a" size={scaledSocialSize} />
         <span
           style={{
-            fontSize: socialTextSize,
+            fontSize: scaledSocialSize,
             fontWeight: "600",
-            letterSpacing: 1,
+            letterSpacing: s(1),
             color: "#0f172a",
           }}
         >

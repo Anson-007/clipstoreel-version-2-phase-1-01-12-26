@@ -13,7 +13,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Reel Studio",
+  title: "Clipstoreels",
   description: "Dynamic Video Reel Creator powered by Remotion",
 };
 

@@ -3,28 +3,26 @@
 import React, { useState, useRef, useEffect, useCallback } from "react";
 import { Player, PlayerRef } from "@remotion/player";
 import {
-  LoveTodayComposition,
-  getLoveTodayTotalFrames,
-  OutroTransitionType,
-} from "../../../remotion/LoveTodayComposition";
-import {
   OutroProps,
   OutroStyle,
   PRESET_GRADIENTS,
-} from "../../../remotion/OutroCard";
+} from "../remotion/OutroCard";
+import { SlotCounterPill } from "./EditorMediaAddons";
 import {
-  AddOutroGridCard,
-  SlotCounterPill,
-} from "../../../components/EditorMediaAddons";
-import { getTemplateConfig } from "../../../data/templates";
-
-import { TrendingExportModal } from "../../../components/TrendingExportModal";
+  MediaSlotGrid,
+  SlotMediaItem,
+  createInitialSlots,
+  resolveSlotUrls,
+} from "./MediaSlotGrid";
+import { TrendingExportModal } from "./TrendingExportModal";
+import { ImageCropModal } from "./ImageCropModal";
+import { EditorOnboardingTour } from "./EditorOnboardingTour";
+import { getTemplateConfig } from "../data/templates";
 import Link from "next/link";
 import {
   ArrowLeft,
   UploadCloud,
   Download,
-  Trash2,
   Music,
   Settings2,
   Play,
@@ -37,9 +35,13 @@ import {
   ImageIcon,
   CheckCircle2,
   Sparkles,
+  RefreshCw,
+  HelpCircle,
 } from "lucide-react";
 
-const FALLBACK_PHOTOS = [
+export type OutroTransitionType = "cut" | "fade" | "slice" | "circle" | "slide";
+
+const DEFAULT_FALLBACK_PHOTOS = [
   "/w1.jpg",
   "/w2.jpg",
   "/w3.jpg",
@@ -48,27 +50,18 @@ const FALLBACK_PHOTOS = [
   "/w6.jpg",
   "/w7.jpg",
   "/w8.jpg",
-  "/w1.jpg",
-];
-const DEFAULT_PHOTOS = getTemplateConfig("love-today")?.defaultMedia || FALLBACK_PHOTOS;
-
-const SLOT_BADGES = [
-  "1 • 2.0s",
-  "2 • 3.0s",
-  "3 • 4.0s",
-  "4 • 5.0s",
-  "5 • 6.0s",
-  "6 • 7.0s",
-  "7 • 8.0s",
-  "8 • 9.0s",
-  "9 • 10.0s",
 ];
 
 async function ensureDataUrl(url: string): Promise<string> {
-  if (url.startsWith("data:") || url.startsWith("blob:") || url.startsWith("/"))
+  const cleanUrl = url.replace(/#(video|image)$/, "");
+  if (
+    cleanUrl.startsWith("data:") ||
+    cleanUrl.startsWith("blob:") ||
+    cleanUrl.startsWith("/")
+  )
     return url;
   try {
-    const res = await fetch(url, { mode: "cors" });
+    const res = await fetch(cleanUrl, { mode: "cors" });
     const blob = await res.blob();
     return new Promise((resolve) => {
       const reader = new FileReader();
@@ -78,6 +71,43 @@ async function ensureDataUrl(url: string): Promise<string> {
   } catch {
     return url;
   }
+}
+
+async function inspectImageFile(
+  file: File,
+): Promise<{ url: string; needsCropPrompt: boolean }> {
+  return new Promise((resolve, reject) => {
+    const tempUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const ratio = img.height / img.width;
+      const needsCropPrompt = ratio < 1.2;
+      resolve({ url: tempUrl, needsCropPrompt });
+    };
+    img.onerror = () => reject(`Failed to load "${file.name}".`);
+    img.src = tempUrl;
+  });
+}
+
+async function inspectMediaFile(
+  file: File,
+  appendHash: boolean,
+): Promise<{ url: string; needsCropPrompt: boolean }> {
+  if (file.type.startsWith("video/")) {
+    const blobUrl = URL.createObjectURL(file);
+    return {
+      url: appendHash ? `${blobUrl}#video` : blobUrl,
+      needsCropPrompt: false,
+    };
+  }
+  if (file.type.startsWith("image/")) {
+    const res = await inspectImageFile(file);
+    return {
+      url: appendHash ? `${res.url}#image` : res.url,
+      needsCropPrompt: res.needsCropPrompt,
+    };
+  }
+  throw `"${file.name}" is not a supported image or video file.`;
 }
 
 type UIOutroData = Omit<OutroProps, "styleType"> & {
@@ -90,12 +120,80 @@ type UIOutroData = Omit<OutroProps, "styleType"> & {
   animSpeed: number;
   contactTextSize: number;
   socialTextSize: number;
+  logoScaleMultiplier: number;
+  logoOffsetY: number;
+  bgDimOpacity: number;
 };
 
-export default function LoveTodayPresetPage() {
+export interface PhotoPresetEditorProps {
+  templateId: string;
+  compositionId: string;
+  component: React.ComponentType<any>;
+  getTotalFrames: (showOutro?: boolean, transition?: any) => number;
+  title?: string;
+  audioName?: string;
+  maxSlots?: number;
+  slotLabels?: string[];
+  backHref?: string;
+  isTrending?: boolean;
+  igCaption?: string;
+  exportGradient?: string;
+  fallbackPhotos?: string[];
+  mediaType?: "photos" | "videos" | "mixed";
+  accept?: string;
+  appendMediaHash?: boolean;
+  mediaPropName?: string;
+  extraInputProps?: Record<string, any>;
+  extraMediaControls?: React.ReactNode;
+}
+
+export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
+  templateId,
+  compositionId,
+  component,
+  getTotalFrames,
+  title: propTitle,
+  audioName: propAudioName,
+  maxSlots: propMaxSlots,
+  slotLabels,
+  backHref: propBackHref,
+  isTrending = true,
+  igCaption,
+  exportGradient = "from-amber-500 via-rose-500 to-red-500",
+  fallbackPhotos = DEFAULT_FALLBACK_PHOTOS,
+  mediaType = "photos",
+  accept = "image/*",
+  appendMediaHash = false,
+  mediaPropName = "photos",
+  extraInputProps,
+  extraMediaControls,
+}) => {
+  const tplConfig = getTemplateConfig(templateId);
+  const title = propTitle || tplConfig?.title || templateId;
+  const audioName = propAudioName || tplConfig?.audioName || "Audio.mp3";
+  const maxSlots = propMaxSlots || tplConfig?.maxSlots || 10;
+  const backHref = propBackHref || (isTrending ? "/trends" : "/templates");
+  const defaultPhotos = tplConfig?.defaultMedia?.length
+    ? tplConfig.defaultMedia
+    : fallbackPhotos;
+
   const [activeTab, setActiveTab] = useState<"media" | "branding">("media");
-  const [uploadedPhotos, setUploadedPhotos] =
-    useState<string[]>(DEFAULT_PHOTOS);
+  const [showTourReplay, setShowTourReplay] = useState(false);
+
+  const [draftSlots, setDraftSlots] = useState<SlotMediaItem[]>(() =>
+    createInitialSlots(defaultPhotos, maxSlots),
+  );
+  const [committedPhotos, setCommittedPhotos] = useState<string[]>(() =>
+    resolveSlotUrls(createInitialSlots(defaultPhotos, maxSlots), false),
+  );
+  const [hasUnappliedChanges, setHasUnappliedChanges] = useState(false);
+  const [showEmptySlotPrompt, setShowEmptySlotPrompt] = useState(false);
+
+  const [cropQueue, setCropQueue] = useState<
+    { slotIndex: number; imageSrc: string; isLandscapeAutoPrompt: boolean }[]
+  >([]);
+  const activeCropItem = cropQueue[0] || null;
+
   const [isUpdating, setIsUpdating] = useState(false);
 
   const [outroData, setOutroData] = useState<UIOutroData>({
@@ -112,6 +210,9 @@ export default function LoveTodayPresetPage() {
     animSpeed: 25,
     contactTextSize: 30,
     socialTextSize: 35,
+    logoScaleMultiplier: 1,
+    logoOffsetY: 0,
+    bgDimOpacity: 0.7,
   });
 
   const isOutroEnabled = outroData.styleType !== "none";
@@ -142,8 +243,11 @@ export default function LoveTodayPresetPage() {
   const bgInputRef = useRef<HTMLInputElement>(null);
   const fps = 30;
 
-  const BASE_DURATION = getLoveTodayTotalFrames(false, "cut");
-  const activeTotalFrames = getLoveTodayTotalFrames(
+  const uploadedCount = draftSlots.filter((s) => s.isUserUploaded).length;
+  const emptyCount = maxSlots - uploadedCount;
+
+  const BASE_DURATION = getTotalFrames(false, "cut");
+  const activeTotalFrames = getTotalFrames(
     isOutroEnabled,
     outroData.transitionType,
   );
@@ -180,7 +284,6 @@ export default function LoveTodayPresetPage() {
     }
     ensureOutroVisible(40);
   }, [outroData.styleType, ensureOutroVisible]);
-
 
   useEffect(() => {
     let animationFrameId: number;
@@ -238,47 +341,202 @@ export default function LoveTodayPresetPage() {
     if (!files || files.length === 0) return;
     const fileList = Array.from(files);
 
-    const validUrls: string[] = [];
-
+    const loaded: { url: string; needsCropPrompt: boolean }[] = [];
     for (const file of fileList) {
       try {
-        const url = await new Promise<string>((resolve, reject) => {
-          const tempUrl = URL.createObjectURL(file);
-          const img = new Image();
-          img.onload = () => {
-            const ratio = img.height / img.width;
-            if (ratio >= 1.2 && ratio <= 2.3) {
-              resolve(tempUrl);
-            } else {
-              reject(
-                `"${file.name}" is not vertical. Upload portrait photos only.`,
-              );
-            }
-          };
-          img.onerror = () => reject(`Failed to load "${file.name}".`);
-          img.src = tempUrl;
-        });
-        validUrls.push(url);
+        loaded.push(await inspectMediaFile(file, appendMediaHash));
       } catch (error: any) {
         setUploadError({ show: true, message: error });
         break;
       }
     }
 
-    if (validUrls.length > 0) {
-      setUploadedPhotos((prev) => {
-        const combined =
-          prev === DEFAULT_PHOTOS ? validUrls : [...prev, ...validUrls];
-        return combined.slice(0, 9); // Cap at 9 photos for Love Today
+    if (loaded.length > 0) {
+      const toPrompt: {
+        slotIndex: number;
+        imageSrc: string;
+        isLandscapeAutoPrompt: boolean;
+      }[] = [];
+
+      setDraftSlots((prev) => {
+        const next = [...prev];
+        let idx = 0;
+
+        for (let i = 0; i < next.length && idx < loaded.length; i++) {
+          if (!next[i].isUserUploaded) {
+            next[i] = {
+              ...next[i],
+              url: loaded[idx].url,
+              originalUrl: loaded[idx].url,
+              isUserUploaded: true,
+            };
+            if (loaded[idx].needsCropPrompt) {
+              toPrompt.push({
+                slotIndex: i,
+                imageSrc: loaded[idx].url.replace(/#(video|image)$/, ""),
+                isLandscapeAutoPrompt: true,
+              });
+            }
+            idx++;
+          }
+        }
+
+        for (let i = 0; i < next.length && idx < loaded.length; i++) {
+          next[i] = {
+            ...next[i],
+            url: loaded[idx].url,
+            originalUrl: loaded[idx].url,
+            isUserUploaded: true,
+          };
+          if (loaded[idx].needsCropPrompt) {
+            toPrompt.push({
+              slotIndex: i,
+              imageSrc: loaded[idx].url.replace(/#(video|image)$/, ""),
+              isLandscapeAutoPrompt: true,
+            });
+          }
+          idx++;
+        }
+
+        return next;
       });
+
+      if (toPrompt.length > 0) {
+        setCropQueue((prev) => [...prev, ...toPrompt]);
+      }
+      setHasUnappliedChanges(true);
+      setShowEmptySlotPrompt(false);
     }
 
     if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
-  const removePhoto = (index: number) => {
-    if (uploadedPhotos.length <= 1) return;
-    setUploadedPhotos(uploadedPhotos.filter((_, i) => i !== index));
+  const handleReplaceSlot = async (startIndex: number, files: File[]) => {
+    const loaded: { url: string; needsCropPrompt: boolean }[] = [];
+    for (const file of files) {
+      try {
+        loaded.push(await inspectMediaFile(file, appendMediaHash));
+      } catch (error: any) {
+        setUploadError({ show: true, message: error });
+        break;
+      }
+    }
+
+    if (loaded.length > 0) {
+      const toPrompt: {
+        slotIndex: number;
+        imageSrc: string;
+        isLandscapeAutoPrompt: boolean;
+      }[] = [];
+
+      setDraftSlots((prev) => {
+        const next = [...prev];
+        for (
+          let i = 0;
+          i < loaded.length && startIndex + i < next.length;
+          i++
+        ) {
+          const targetIdx = startIndex + i;
+          next[targetIdx] = {
+            ...next[targetIdx],
+            url: loaded[i].url,
+            originalUrl: loaded[i].url,
+            isUserUploaded: true,
+          };
+          if (loaded[i].needsCropPrompt) {
+            toPrompt.push({
+              slotIndex: targetIdx,
+              imageSrc: loaded[i].url.replace(/#(video|image)$/, ""),
+              isLandscapeAutoPrompt: true,
+            });
+          }
+        }
+        return next;
+      });
+
+      if (toPrompt.length > 0) {
+        setCropQueue((prev) => [...prev, ...toPrompt]);
+      }
+      setHasUnappliedChanges(true);
+      setShowEmptySlotPrompt(false);
+    }
+  };
+
+  const handleOpenCropSlot = (index: number) => {
+    const slot = draftSlots[index];
+    if (!slot || !slot.isUserUploaded) return;
+    setCropQueue([
+      {
+        slotIndex: index,
+        imageSrc: (slot.originalUrl || slot.url).replace(/#(video|image)$/, ""),
+        isLandscapeAutoPrompt: false,
+      },
+    ]);
+  };
+
+  const handleApplyCrop = (croppedUrl: string) => {
+    if (!activeCropItem) return;
+    const { slotIndex } = activeCropItem;
+    const finalUrl = appendMediaHash ? `${croppedUrl}#image` : croppedUrl;
+    setDraftSlots((prev) =>
+      prev.map((slot, i) =>
+        i === slotIndex ? { ...slot, url: finalUrl } : slot,
+      ),
+    );
+    setHasUnappliedChanges(true);
+    setCropQueue((prev) => prev.slice(1));
+  };
+
+  const handleReorderSlots = (fromIndex: number, toIndex: number) => {
+    setDraftSlots((prev) => {
+      const next = [...prev];
+      const [moved] = next.splice(fromIndex, 1);
+      next.splice(toIndex, 0, moved);
+      return next;
+    });
+    setHasUnappliedChanges(true);
+    setShowEmptySlotPrompt(false);
+  };
+
+  const handleResetSlot = (index: number) => {
+    setDraftSlots((prev) =>
+      prev.map((slot, i) =>
+        i === index
+          ? {
+              ...slot,
+              url: slot.defaultUrl,
+              originalUrl: undefined,
+              isUserUploaded: false,
+            }
+          : slot,
+      ),
+    );
+    setHasUnappliedChanges(true);
+    setShowEmptySlotPrompt(false);
+  };
+
+  const applyPreview = (repeatUserPhotos: boolean) => {
+    const resolved = resolveSlotUrls(draftSlots, repeatUserPhotos);
+    setCommittedPhotos(resolved);
+    setHasUnappliedChanges(false);
+    setShowEmptySlotPrompt(false);
+
+    setIsUpdating(true);
+    setTimeout(() => {
+      if (playerRef.current) {
+        playerRef.current.seekTo(0);
+        playerRef.current.play();
+      }
+      setIsUpdating(false);
+    }, 120);
+  };
+
+  const handlePreviewButtonClick = () => {
+    if (uploadedCount > 0 && emptyCount > 0) {
+      setShowEmptySlotPrompt(true);
+      return;
+    }
+    applyPreview(false);
   };
 
   const handleExport = async (muteAudio: boolean = false) => {
@@ -296,25 +554,29 @@ export default function LoveTodayPresetPage() {
     }[resolution];
 
     try {
+      const photosToRender = hasUnappliedChanges
+        ? resolveSlotUrls(draftSlots, false)
+        : committedPhotos;
       const safePhotos = await Promise.all(
-        uploadedPhotos.map((url) => ensureDataUrl(url)),
+        photosToRender.map((url) => ensureDataUrl(url)),
       );
       setStatusMessage("Initializing browser GPU encoder...");
       const { renderMediaOnWeb } = await import("@remotion/web-renderer");
 
       const { getBlob } = await renderMediaOnWeb({
         licenseKey: "free-license",
-        delayRenderTimeoutInMilliseconds: 60000,
+        delayRenderTimeoutInMilliseconds: 90000,
         composition: {
-          id: "LoveTodayComposition",
-          component: LoveTodayComposition as React.ComponentType<any>,
+          id: compositionId,
+          component,
           durationInFrames: activeTotalFrames,
           fps,
           width: dimensions.width,
           height: dimensions.height,
         },
         inputProps: {
-          photos: safePhotos,
+          ...(extraInputProps || {}),
+          [mediaPropName]: safePhotos,
           showOutro: isOutroEnabled,
           muteAudio,
           outroData: {
@@ -342,7 +604,7 @@ export default function LoveTodayPresetPage() {
       const downloadUrl = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = downloadUrl;
-      link.download = `love-today-${resolution}${muteAudio ? "-no-audio" : ""}.mp4`;
+      link.download = `${templateId}-${resolution}${muteAudio ? "-no-audio" : ""}.mp4`;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
@@ -375,13 +637,34 @@ export default function LoveTodayPresetPage() {
     { id: "gradient-preset", label: "🌈 Gradients" },
   ];
 
+  const singularMedia = mediaType === "videos" ? "clip" : "photo";
+  const pluralMedia = mediaType === "videos" ? "clips" : "photos";
+
   return (
     <div className="relative flex flex-col lg:flex-row h-[100dvh] w-full overflow-hidden bg-gradient-to-b from-indigo-950 via-slate-900 to-black lg:bg-none lg:bg-[#FDFDFF] font-sans text-slate-800">
-      <TrendingExportModal
-        isOpen={showExportModal}
-        onClose={() => setShowExportModal(false)}
-        onSelectExport={(mute) => handleExport(mute)}
-        audioName="Love today.mp3"
+      {isTrending && (
+        <TrendingExportModal
+          isOpen={showExportModal}
+          onClose={() => setShowExportModal(false)}
+          onSelectExport={(mute) => handleExport(mute)}
+          audioName={audioName}
+        />
+      )}
+
+      <ImageCropModal
+        isOpen={!!activeCropItem}
+        imageSrc={activeCropItem?.imageSrc || null}
+        slotNumber={activeCropItem ? activeCropItem.slotIndex + 1 : undefined}
+        isLandscapeAutoPrompt={activeCropItem?.isLandscapeAutoPrompt}
+        queueRemaining={Math.max(0, cropQueue.length - 1)}
+        onClose={() => setCropQueue((prev) => prev.slice(1))}
+        onApply={handleApplyCrop}
+      />
+
+      <EditorOnboardingTour
+        mediaType={mediaType}
+        forceOpen={showTourReplay}
+        onClose={() => setShowTourReplay(false)}
       />
 
       {uploadError.show && (
@@ -422,7 +705,7 @@ export default function LoveTodayPresetPage() {
                 </div>
                 <div className="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden border border-slate-200">
                   <div
-                    className="h-full bg-gradient-to-r from-amber-500 via-rose-500 to-purple-600 rounded-full transition-all duration-300"
+                    className={`h-full bg-gradient-to-r ${exportGradient} rounded-full transition-all duration-300`}
                     style={{ width: `${Math.max(4, renderProgress)}%` }}
                   />
                 </div>
@@ -442,9 +725,10 @@ export default function LoveTodayPresetPage() {
           <div className="h-full max-h-[85%] lg:max-h-[80vh] aspect-[9/16] rounded-2xl lg:rounded-[24px] overflow-hidden bg-black relative flex items-center justify-center shadow-2xl ring-1 ring-white/10 lg:ring-slate-900/10">
             <Player
               ref={playerRef}
-              component={LoveTodayComposition}
+              component={component}
               inputProps={{
-                photos: uploadedPhotos,
+                ...(extraInputProps || {}),
+                [mediaPropName]: committedPhotos,
                 showOutro: isOutroEnabled,
                 muteAudio: false,
                 outroData: {
@@ -480,7 +764,7 @@ export default function LoveTodayPresetPage() {
                 <div className="w-full flex items-end justify-between pb-2 lg:pb-3 h-full">
                   <div className="flex-1 max-w-[70%] lg:max-w-[76%] text-white drop-shadow-md space-y-1.5 pl-1 mb-2 lg:mb-0">
                     <div className="flex items-center gap-1.5 lg:gap-2">
-                      <div className="h-6 w-6 lg:h-7 lg:w-7 rounded-full border border-white/60 bg-gradient-to-tr from-amber-500 to-rose-600 p-[1.5px]">
+                      <div className="h-6 w-6 lg:h-7 lg:w-7 rounded-full border border-white/60 bg-gradient-to-tr from-amber-400 to-rose-600 p-[1.5px]">
                         <div className="h-full w-full rounded-full bg-slate-900 flex items-center justify-center">
                           <span className="text-[7px] lg:text-[9px] font-bold text-white">
                             RS
@@ -492,12 +776,12 @@ export default function LoveTodayPresetPage() {
                       </span>
                     </div>
                     <p className="text-[10px] lg:text-[10px] leading-tight text-white/95 line-clamp-2">
-                      Love Today ✨
+                      {igCaption || `${title} ✨`}
                     </p>
                     <div className="flex items-center gap-1 lg:gap-1.5 text-[7px] lg:text-[9px] text-white/90 pt-0.5">
                       <Music className="w-2.5 h-2.5 lg:w-3 lg:h-3 text-white" />
                       <span className="truncate max-w-[150px] lg:max-w-[190px] font-medium">
-                        Love today.mp3 • Trending Audio
+                        {audioName} • Trending Audio
                       </span>
                     </div>
                   </div>
@@ -544,28 +828,38 @@ export default function LoveTodayPresetPage() {
             <div className="w-12 h-1 bg-slate-200 rounded-full" />
           </div>
           <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 min-w-0">
               <Link
-                href="/trends"
-                className="p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:text-slate-900 bg-slate-50 transition-colors cursor-pointer"
+                href={backHref}
+                className="p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:text-slate-900 bg-slate-50 transition-colors cursor-pointer flex-shrink-0"
               >
                 <ArrowLeft className="w-4 h-4" />
               </Link>
-              <h1 className="text-base lg:text-xl font-black tracking-tight text-slate-950">
-                Love Today
+              <h1 className="text-base lg:text-xl font-black tracking-tight text-slate-950 truncate">
+                {title}
               </h1>
             </div>
-            <div className="relative">
-              <select
-                value={resolution}
-                onChange={(e) => setResolution(e.target.value as any)}
-                className="appearance-none rounded-full border border-slate-200 bg-slate-50 px-3.5 py-1.5 text-[11px] font-bold text-slate-700 outline-none focus:ring-2 focus:ring-amber-500/20 cursor-pointer pr-7"
+            <div className="flex items-center gap-2 flex-shrink-0">
+              <button
+                type="button"
+                onClick={() => setShowTourReplay(true)}
+                title="Quick guide"
+                className="p-1.5 rounded-full border border-slate-200 bg-slate-50 text-slate-500 hover:text-amber-600 hover:border-amber-200 transition-colors cursor-pointer"
               >
-                <option value="1080p">1080p</option>
-                <option value="2k">2K</option>
-                <option value="4k">4K</option>
-              </select>
-              <Settings2 className="w-3 h-3 text-slate-400 absolute right-2.5 top-2 pointer-events-none" />
+                <HelpCircle className="w-3.5 h-3.5" />
+              </button>
+              <div className="relative">
+                <select
+                  value={resolution}
+                  onChange={(e) => setResolution(e.target.value as any)}
+                  className="appearance-none rounded-full border border-slate-200 bg-slate-50 px-3.5 py-1.5 text-[11px] font-bold text-slate-700 outline-none focus:ring-2 focus:ring-amber-500/20 cursor-pointer pr-7"
+                >
+                  <option value="1080p">1080p</option>
+                  <option value="2k">2K</option>
+                  <option value="4k">4K</option>
+                </select>
+                <Settings2 className="w-3 h-3 text-slate-400 absolute right-2.5 top-2 pointer-events-none" />
+              </div>
             </div>
           </div>
 
@@ -574,7 +868,7 @@ export default function LoveTodayPresetPage() {
               onClick={() => setActiveTab("media")}
               className={`flex-1 py-1.5 text-xs font-bold rounded-lg transition-all ${activeTab === "media" ? "bg-white text-amber-700 shadow-sm" : "text-slate-500 hover:text-slate-700"}`}
             >
-              Media & Layers (9 Photos)
+              Media &amp; Layers
             </button>
             <button
               onClick={() => setActiveTab("branding")}
@@ -588,7 +882,7 @@ export default function LoveTodayPresetPage() {
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto w-full pb-24 lg:pb-32 px-4 lg:px-6 pt-4 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
+        <div className="flex-1 overflow-y-auto w-full pb-36 lg:pb-40 px-4 lg:px-6 pt-4 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
           {activeTab === "media" && (
             <div className="space-y-4 animate-in fade-in duration-200">
               <div className="flex gap-2 overflow-x-auto pb-1 [&::-webkit-scrollbar]:hidden">
@@ -597,20 +891,24 @@ export default function LoveTodayPresetPage() {
                   ref={fileInputRef}
                   onChange={handlePhotoUpload}
                   multiple
-                  accept="image/*"
+                  accept={accept}
                   className="hidden"
                 />
                 <button
                   onClick={() => fileInputRef.current?.click()}
                   className="flex-shrink-0 flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 py-1.5 px-3.5 text-[11px] font-bold text-amber-700 hover:bg-amber-100 cursor-pointer whitespace-nowrap"
                 >
-                  <UploadCloud className="w-3.5 h-3.5" /> Add 9 Photos
+                  <UploadCloud className="w-3.5 h-3.5" />{" "}
+                  {mediaType === "videos" ? "Add Clips" : "Add Photos"}
                 </button>
-                <SlotCounterPill currentCount={uploadedPhotos.length} maxSlots={9} mediaType="photos" />
+                <SlotCounterPill
+                  currentCount={uploadedCount}
+                  maxSlots={maxSlots}
+                  mediaType={mediaType}
+                />
 
                 <div className="flex-shrink-0 flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 py-1.5 px-3.5 text-[11px] font-bold text-slate-700 whitespace-nowrap">
-                  <Music className="w-3.5 h-3.5 text-amber-600" /> Love
-                  today.mp3
+                  <Music className="w-3.5 h-3.5 text-amber-600" /> {audioName}
                 </div>
                 <button
                   onClick={() => setShowInstagramOverlay(!showInstagramOverlay)}
@@ -625,34 +923,61 @@ export default function LoveTodayPresetPage() {
                 </button>
               </div>
 
-              <div className="grid grid-cols-3 gap-2.5">
-                {uploadedPhotos.map((url, idx) => (
-                  <div
-                    key={idx}
-                    className="group relative aspect-[9/14] rounded-xl overflow-hidden border border-slate-200 bg-slate-100 shadow-sm"
+              {extraMediaControls}
+
+              {hasUnappliedChanges && !showEmptySlotPrompt && (
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50/90 px-3 py-2 text-[11px] font-semibold text-amber-900">
+                  <span>Order or media updated — tap Preview to render</span>
+                  <button
+                    type="button"
+                    onClick={handlePreviewButtonClick}
+                    className="flex-shrink-0 px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[10px] font-bold cursor-pointer"
                   >
-                    <img
-                      src={url}
-                      alt={`Upload ${idx + 1}`}
-                      className="w-full h-full object-cover"
-                    />
-                    <span className="absolute top-1.5 left-1.5 px-2 py-0.5 rounded-md text-[9px] font-bold text-amber-300 bg-black/75 backdrop-blur">
-                      {SLOT_BADGES[idx] || `#${idx + 1}`}
-                    </span>
+                    Preview
+                  </button>
+                </div>
+              )}
+
+              {showEmptySlotPrompt && (
+                <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 space-y-2.5 shadow-sm">
+                  <p className="text-[11px] font-bold text-slate-800 leading-snug">
+                    {emptyCount} {emptyCount === 1 ? "slot is" : "slots are"}{" "}
+                    still empty — repeat your {uploadedCount} uploaded{" "}
+                    {uploadedCount === 1 ? singularMedia : pluralMedia} to fill
+                    them, or use template samples?
+                  </p>
+                  <div className="flex gap-2">
                     <button
-                      onClick={() => removePhoto(idx)}
-                      className="absolute inset-0 bg-black/40 flex items-center justify-center text-white opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+                      type="button"
+                      onClick={() => applyPreview(true)}
+                      className="flex-1 py-2 px-3 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-bold cursor-pointer transition-colors"
                     >
-                      <Trash2 className="w-5 h-5 text-red-400" />
+                      Repeat My {mediaType === "videos" ? "Clips" : "Photos"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => applyPreview(false)}
+                      className="flex-1 py-2 px-3 rounded-lg bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-[11px] font-bold cursor-pointer transition-colors"
+                    >
+                      Use Samples
                     </button>
                   </div>
-                ))}
-                <AddOutroGridCard
-                  isOutroEnabled={isOutroEnabled}
-                  logoUrl={outroData.logoUrl}
-                  onOpenOutroTab={handleOpenOutroFromGrid}
-                />
-              </div>
+                </div>
+              )}
+
+              <MediaSlotGrid
+                slots={draftSlots}
+                slotLabels={slotLabels}
+                accept={accept}
+                addLabel={mediaType === "videos" ? "Add Clip" : "Add Photo"}
+                onReorder={handleReorderSlots}
+                onReplaceSlot={handleReplaceSlot}
+                onResetSlot={handleResetSlot}
+                onCropSlot={handleOpenCropSlot}
+                isOutroEnabled={isOutroEnabled}
+                outroLogoUrl={outroData.logoUrl}
+                onOpenOutroTab={handleOpenOutroFromGrid}
+              />
             </div>
           )}
 
@@ -781,6 +1106,111 @@ export default function LoveTodayPresetPage() {
                         />
                       </div>
                     </div>
+
+                    <div className="pt-3 border-t border-amber-100/80 space-y-3">
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between">
+                          <label className="text-[9px] font-bold text-slate-600 uppercase">
+                            Logo Size
+                          </label>
+                          <span className="text-[9px] font-bold text-amber-700 bg-white px-1.5 py-0.5 rounded border border-amber-100">
+                            {Math.round(outroData.logoScaleMultiplier * 100)}%
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min="0.5"
+                          max="2"
+                          step="0.05"
+                          value={outroData.logoScaleMultiplier}
+                          onChange={(e) => {
+                            setOutroData((prev) => ({
+                              ...prev,
+                              logoScaleMultiplier: Number(e.target.value),
+                            }));
+                            ensureOutroVisible(60);
+                          }}
+                          className="w-full accent-amber-600 cursor-pointer"
+                        />
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <label className="text-[9px] font-bold text-slate-600 uppercase">
+                            Outro Vertical Y
+                          </label>
+                          <div className="flex items-center gap-1">
+                            {[
+                              { label: "Top", val: -180 },
+                              { label: "Center", val: 0 },
+                              { label: "Bottom", val: 180 },
+                            ].map((preset) => (
+                              <button
+                                key={preset.label}
+                                type="button"
+                                onClick={() => {
+                                  setOutroData((prev) => ({
+                                    ...prev,
+                                    logoOffsetY: preset.val,
+                                  }));
+                                  ensureOutroVisible(60);
+                                }}
+                                className={`px-1.5 py-0.5 rounded text-[9px] font-bold border cursor-pointer ${
+                                  outroData.logoOffsetY === preset.val
+                                    ? "bg-amber-600 text-white border-amber-600"
+                                    : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+                                }`}
+                              >
+                                {preset.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                        <input
+                          type="range"
+                          min="-250"
+                          max="250"
+                          step="10"
+                          value={outroData.logoOffsetY}
+                          onChange={(e) => {
+                            setOutroData((prev) => ({
+                              ...prev,
+                              logoOffsetY: Number(e.target.value),
+                            }));
+                            ensureOutroVisible(60);
+                          }}
+                          className="w-full accent-amber-600 cursor-pointer"
+                        />
+                      </div>
+
+                      {needsBgImage && (
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between">
+                            <label className="text-[9px] font-bold text-slate-600 uppercase">
+                              Background Dim
+                            </label>
+                            <span className="text-[9px] font-bold text-amber-700 bg-white px-1.5 py-0.5 rounded border border-amber-100">
+                              {Math.round(outroData.bgDimOpacity * 100)}%
+                            </span>
+                          </div>
+                          <input
+                            type="range"
+                            min="0"
+                            max="0.9"
+                            step="0.05"
+                            value={outroData.bgDimOpacity}
+                            onChange={(e) => {
+                              setOutroData((prev) => ({
+                                ...prev,
+                                bgDimOpacity: Number(e.target.value),
+                              }));
+                              ensureOutroVisible(60);
+                            }}
+                            className="w-full accent-amber-600 cursor-pointer"
+                          />
+                        </div>
+                      )}
+                    </div>
                   </div>
 
                   <div
@@ -906,7 +1336,7 @@ export default function LoveTodayPresetPage() {
                     <div className="flex flex-col gap-1.5">
                       <div className="flex items-center justify-between">
                         <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
-                          Contact & Address
+                          Contact &amp; Address
                         </label>
                         <span className="text-[9px] font-bold text-amber-500 bg-amber-50 px-1.5 rounded">
                           {outroData.contactTextSize}px
@@ -986,10 +1416,21 @@ export default function LoveTodayPresetPage() {
         </div>
 
         <div className="absolute bottom-0 left-0 w-full bg-white/95 backdrop-blur-md border-t border-slate-200 p-3 lg:p-4 shadow-[0_-4px_15px_rgba(0,0,0,0.05)] flex flex-col gap-2 z-30">
+          {hasUnappliedChanges && (
+            <button
+              type="button"
+              onClick={handlePreviewButtonClick}
+              className="w-full flex items-center justify-center gap-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white py-2.5 text-[11px] font-bold shadow-md animate-pulse cursor-pointer"
+            >
+              <RefreshCw className="w-3.5 h-3.5" /> Preview Changes
+            </button>
+          )}
           <button
-            onClick={() => setShowExportModal(true)}
-            disabled={isExporting || uploadedPhotos.length === 0}
-            className="w-full flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-500 via-rose-500 to-purple-600 hover:from-amber-400 hover:to-purple-500 text-white py-3.5 text-[11px] font-bold shadow-md disabled:opacity-50 cursor-pointer"
+            onClick={() =>
+              isTrending ? setShowExportModal(true) : handleExport(false)
+            }
+            disabled={isExporting || committedPhotos.length === 0}
+            className={`w-full flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r ${exportGradient} text-white py-3.5 text-[11px] font-bold shadow-md disabled:opacity-50 cursor-pointer`}
           >
             <Download className="w-3.5 h-3.5" />{" "}
             {isExporting ? "Exporting..." : "Export MP4"}
@@ -998,4 +1439,4 @@ export default function LoveTodayPresetPage() {
       </aside>
     </div>
   );
-}
+};

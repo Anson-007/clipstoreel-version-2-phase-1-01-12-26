@@ -112,7 +112,7 @@ export const TrendingExportModal: React.FC<TrendingExportModalProps> = ({
               <p className="text-[10px] text-amber-900 leading-relaxed">
                 <span className="font-bold">Audio Rights Notice:</span> Trending
                 music tracks belong to their respective copyright owners and are
-                provided strictly for beat-sync reference. ReelStudio is not
+                provided strictly for beat-sync reference. Clipstoreels is not
                 responsible for copyright claims, muted audio, or platform
                 strikes.
               </p>

@@ -158,10 +158,10 @@ export const TemplateCard: React.FC<TemplateCardProps> = ({
       href={resolvedTpl.href}
       onMouseEnter={handleMouseEnter}
       onMouseLeave={handleMouseLeave}
-      className={`group relative flex flex-col rounded-2xl bg-white/90 backdrop-blur-md border border-slate-200/90 shadow-sm hover:shadow-2xl ${accentBorderHover} transition-all duration-300 sm:hover:-translate-y-2 overflow-hidden cursor-pointer`}
+      className={`group relative flex flex-col rounded-xl sm:rounded-2xl bg-white/90 backdrop-blur-md border border-slate-200/90 shadow-sm hover:shadow-2xl ${accentBorderHover} transition-all duration-300 sm:hover:-translate-y-2 overflow-hidden cursor-pointer`}
     >
       <div className="relative aspect-[9/13.5] w-full overflow-hidden bg-slate-900">
-        {/* Static Thumbnail (Stays visible until the video is actively playing so there is zero black flash) */}
+        {/* Static Thumbnail */}
         <img
           src={activeImgSrc}
           alt={resolvedTpl.title}
@@ -198,62 +198,62 @@ export const TemplateCard: React.FC<TemplateCardProps> = ({
 
         {/* Top-Left: BPM Pill */}
         <div
-          className={`absolute top-2.5 left-2.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/95 backdrop-blur border border-white/50 text-[10px] font-bold text-slate-800 shadow-sm ${bpmPillHover} transition-colors duration-200 z-20`}
+          className={`absolute top-1.5 left-1.5 sm:top-2.5 sm:left-2.5 inline-flex items-center gap-0.5 sm:gap-1 px-1.5 sm:px-2 py-0.5 rounded-full bg-white/95 backdrop-blur border border-white/50 text-[8px] sm:text-[10px] font-bold text-slate-800 shadow-sm ${bpmPillHover} transition-colors duration-200 z-20`}
         >
-          <Music className={`w-3 h-3 ${bpmIconColor}`} />
+          <Music className={`w-2.5 h-2.5 sm:w-3 sm:h-3 ${bpmIconColor}`} />
           {resolvedTpl.bpm}
         </div>
 
         {/* Top-Right: Duration Badge + Hover Audio Mute/Unmute Toggle */}
-        <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5 z-20">
+        <div className="absolute top-1.5 right-1.5 sm:top-2.5 sm:right-2.5 flex items-center gap-1 sm:gap-1.5 z-20">
           {isHovering && (
             <button
               type="button"
               onClick={toggleMute}
               title={isMuted ? "Unmute preview" : "Mute preview"}
-              className="h-6 w-6 rounded-full bg-black/70 hover:bg-black/90 text-white backdrop-blur flex items-center justify-center shadow-md border border-white/20 transition-transform hover:scale-110 cursor-pointer"
+              className="h-5 w-5 sm:h-6 sm:w-6 rounded-full bg-black/70 hover:bg-black/90 text-white backdrop-blur flex items-center justify-center shadow-md border border-white/20 transition-transform hover:scale-110 cursor-pointer"
             >
               {isMuted ? (
-                <VolumeX className="w-3.5 h-3.5 text-white/90" />
+                <VolumeX className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-white/90" />
               ) : (
-                <Volume2 className="w-3.5 h-3.5 text-emerald-400" />
+                <Volume2 className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-emerald-400" />
               )}
             </button>
           )}
-          <div className="px-2 py-0.5 rounded-md bg-black/60 backdrop-blur text-[10px] font-bold text-white shadow-sm">
+          <div className="px-1.5 sm:px-2 py-0.5 rounded-md bg-black/60 backdrop-blur text-[8px] sm:text-[10px] font-bold text-white shadow-sm">
             {resolvedTpl.duration}
           </div>
         </div>
 
         {/* Bottom Overlay: Required Media Badge + Cuts + Title */}
-        <div className="absolute inset-x-0 bottom-0 p-3 bg-gradient-to-t from-black/90 via-black/45 to-transparent flex flex-col justify-end z-20">
+        <div className="absolute inset-x-0 bottom-0 p-2 sm:p-3 bg-gradient-to-t from-black/90 via-black/45 to-transparent flex flex-col justify-end z-20">
           <div className="flex items-center justify-between gap-1 mb-0.5">
             <span
-              className={`text-[10px] font-bold ${cutsLabelColor} uppercase tracking-wider`}
+              className={`text-[8px] sm:text-[10px] font-bold ${cutsLabelColor} uppercase tracking-wider truncate`}
             >
               {resolvedTpl.cutsCount} Cuts
             </span>
-            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white/15 backdrop-blur-sm text-[9px] font-bold text-white border border-white/15">
+            <span className="inline-flex items-center gap-0.5 sm:gap-1 px-1 sm:px-1.5 py-0.5 rounded bg-white/15 backdrop-blur-sm text-[8px] sm:text-[9px] font-bold text-white border border-white/15 truncate">
               {resolvedTpl.mediaType === "videos" ? (
-                <Film className="w-2.5 h-2.5 text-amber-300" />
+                <Film className="w-2 h-2 sm:w-2.5 sm:h-2.5 text-amber-300 flex-shrink-0" />
               ) : resolvedTpl.mediaType === "mixed" ? (
-                <Layers className="w-2.5 h-2.5 text-amber-300" />
+                <Layers className="w-2 h-2 sm:w-2.5 sm:h-2.5 text-amber-300 flex-shrink-0" />
               ) : (
-                <Camera className="w-2.5 h-2.5 text-amber-300" />
+                <Camera className="w-2 h-2 sm:w-2.5 sm:h-2.5 text-amber-300 flex-shrink-0" />
               )}
-              {resolvedTpl.requiredMediaLabel}
+              <span className="truncate">{resolvedTpl.requiredMediaLabel}</span>
             </span>
           </div>
-          <h3 className="text-sm font-bold text-white leading-tight">
+          <h3 className="text-xs sm:text-sm font-bold text-white leading-tight truncate">
             {resolvedTpl.title}
           </h3>
         </div>
       </div>
 
       {/* Card Footer */}
-      <div className="p-3 flex flex-col gap-2.5 flex-1 justify-between bg-white z-20">
-        <div className="flex items-center gap-2">
-          <div className="h-7 w-7 rounded-lg overflow-hidden border border-slate-200 flex-shrink-0 bg-slate-100">
+      <div className="p-2 sm:p-3 flex flex-col gap-1.5 sm:gap-2.5 flex-1 justify-between bg-white z-20">
+        <div className="flex items-center gap-1.5 sm:gap-2">
+          <div className="hidden sm:block h-7 w-7 rounded-lg overflow-hidden border border-slate-200 flex-shrink-0 bg-slate-100">
             <img
               src={activeImgSrc}
               alt="Snippet"
@@ -261,16 +261,16 @@ export const TemplateCard: React.FC<TemplateCardProps> = ({
             />
           </div>
           <div className="min-w-0">
-            <p className="text-[11px] font-bold text-slate-800 truncate">
+            <p className="text-[10px] sm:text-[11px] font-bold text-slate-800 truncate">
               {resolvedTpl.subtitle}
             </p>
-            <p className="text-[10px] text-slate-400 font-mono truncate">
+            <p className="text-[9px] sm:text-[10px] text-slate-400 font-mono truncate">
               {resolvedTpl.audioName}
             </p>
           </div>
         </div>
         <div
-          className={`w-full py-2 rounded-xl bg-gradient-to-r ${resolvedTpl.badgeColor} text-white text-xs font-bold shadow-sm text-center`}
+          className={`w-full py-1.5 sm:py-2 rounded-lg sm:rounded-xl bg-gradient-to-r ${resolvedTpl.badgeColor} text-white text-[10px] sm:text-xs font-bold shadow-sm text-center`}
         >
           Use Template
         </div>
