@@ -16,6 +16,7 @@
     "@remotion/renderer": "^4.0.543",
     "@remotion/transitions": "4.0.540",
     "@remotion/web-renderer": "^4.0.543",
+    "@supabase/supabase-js": "^2.119.2",
     "lucide-react": "^1.48.0",
     "next": "16.3.6",
     "react": "19.2.8",

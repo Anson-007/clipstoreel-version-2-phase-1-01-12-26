@@ -68,6 +68,7 @@ interface MediaSlotGridProps {
   slotLabels?: string[];
   accept?: string;
   addLabel?: string;
+  onRequireAuth?: () => boolean;
   onReorder: (fromIndex: number, toIndex: number) => void;
   onReplaceSlot: (startIndex: number, files: File[]) => void;
   onResetSlot: (index: number) => void;
@@ -82,6 +83,7 @@ export const MediaSlotGrid: React.FC<MediaSlotGridProps> = ({
   slotLabels,
   accept = "image/*",
   addLabel = "Add Photo",
+  onRequireAuth,
   onReorder,
   onReplaceSlot,
   onResetSlot,
@@ -98,6 +100,7 @@ export const MediaSlotGrid: React.FC<MediaSlotGridProps> = ({
   const slotFileInputRef = useRef<HTMLInputElement>(null);
 
   const triggerSlotUpload = (index: number) => {
+    if (onRequireAuth && !onRequireAuth()) return;
     setActiveReplaceIndex(index);
     if (slotFileInputRef.current) {
       slotFileInputRef.current.value = "";

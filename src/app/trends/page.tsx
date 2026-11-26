@@ -12,20 +12,51 @@ import {
 } from "lucide-react";
 import { TRENDING_TEMPLATES } from "../../data/templates";
 import { TemplateCard } from "../../components/TemplateCard";
+import { UserAccountMenu } from "../../components/UserAccountMenu";
+import { useHiddenTemplateIds } from "../../lib/backend/templateVisibility";
 
-const CATEGORIES = ["All", "Trends", "Velocity", "Beat Sync", "Cinematic"];
+const CATEGORIES = [
+  "All",
+  "Trends",
+  "Products",
+  "Gym",
+  "Christmas",
+  "New Year",
+  "Fan Edits",
+  "Beat Sync",
+  "Velocity",
+  "Cinematic",
+];
 
 export default function TrendsGalleryPage() {
   const [selectedCategory, setSelectedCategory] = useState("All");
   const [searchQuery, setSearchQuery] = useState("");
+  const hiddenIds = useHiddenTemplateIds();
 
-  const filteredTemplates = TRENDING_TEMPLATES.filter((tpl) => {
+  const visibleTemplates = TRENDING_TEMPLATES.filter(
+    (tpl) => !hiddenIds.has(tpl.id),
+  );
+
+  const filteredTemplates = visibleTemplates.filter((tpl) => {
     const matchesCategory =
       selectedCategory === "All" || tpl.category === selectedCategory;
-    const matchesQuery =
-      tpl.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      tpl.subtitle.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      tpl.tag.toLowerCase().includes(searchQuery.toLowerCase());
+
+    const terms = searchQuery.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    if (terms.length === 0) return matchesCategory;
+
+    const searchableText = [
+      tpl.title,
+      tpl.subtitle,
+      tpl.tag,
+      tpl.category,
+      tpl.bpm,
+      tpl.audioName,
+      ...(tpl.keywords ?? []),
+    ]
+      .join(" ")
+      .toLowerCase();
+
+    const matchesQuery = terms.every((term) => searchableText.includes(term));
     return matchesCategory && matchesQuery;
   });
 
@@ -61,14 +92,17 @@ export default function TrendsGalleryPage() {
                 </span>
               </div>
             </div>
-            <Link
-              href="/studio"
-              className="inline-flex items-center gap-2 rounded-xl bg-slate-900 hover:bg-rose-600 text-white text-xs font-bold py-2.5 px-4 transition-all shadow-sm cursor-pointer"
-            >
-              <span className="hidden sm:inline">Open Full Studio</span>
-              <span className="sm:hidden">Studio</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </Link>
+            <div className="flex items-center gap-2.5">
+              <UserAccountMenu />
+              <Link
+                href="/studio"
+                className="inline-flex items-center gap-2 rounded-xl bg-slate-900 hover:bg-rose-600 text-white text-xs font-bold py-2.5 px-4 transition-all shadow-sm cursor-pointer"
+              >
+                <span className="hidden sm:inline">Open Full Studio</span>
+                <span className="sm:hidden">Studio</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Link>
+            </div>
           </div>
         </header>
 
@@ -77,15 +111,15 @@ export default function TrendsGalleryPage() {
             <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold mb-3 shadow-sm">
               <Flame className="w-3.5 h-3.5 text-rose-600" />
               <span>
-                Viral Audio Presets ({TRENDING_TEMPLATES.length} Available)
+                Viral Audio Presets ({visibleTemplates.length} Available)
               </span>
             </div>
             <h1 className="text-3xl sm:text-4xl font-black tracking-tight text-slate-950 drop-shadow-sm">
               Trending Audio Templates
             </h1>
             <p className="mt-2 text-xs sm:text-sm text-slate-600">
-              Hand-synced to viral Instagram Reels & TikTok sounds with instant
-              in-browser GPU export.
+              Hand-synced to viral Instagram Reels &amp; TikTok sounds with
+              instant in-browser GPU export.
             </p>
           </div>
 
@@ -108,7 +142,7 @@ export default function TrendsGalleryPage() {
             <div className="relative w-full sm:w-72">
               <input
                 type="text"
-                placeholder="Search trends or BPM..."
+                placeholder="Search trends, products, gym, BPM..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="w-full rounded-xl border border-slate-200 bg-white/80 backdrop-blur-md pl-9 pr-4 py-2 text-xs text-slate-800 placeholder-slate-400 shadow-sm focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:bg-white transition-all"

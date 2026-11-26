@@ -55,7 +55,7 @@ export const TemplateCard: React.FC<TemplateCardProps> = ({
       defaultMedia: [],
       href: `/preset/${legacySlug || "template"}`,
       audioName: "Audio.mp3",
-      badgeColor: "from-purple-600 to-indigo-600",
+      badgeColor: "from-purple-600 via-indigo-600 to-violet-600",
     };
   }, [propTpl, legacySlug, legacyTitle, legacyDuration, legacyThumbnail]);
 
@@ -269,9 +269,7 @@ export const TemplateCard: React.FC<TemplateCardProps> = ({
             </p>
           </div>
         </div>
-        <div
-          className={`w-full py-1.5 sm:py-2 rounded-lg sm:rounded-xl bg-gradient-to-r ${resolvedTpl.badgeColor} text-white text-[10px] sm:text-xs font-bold shadow-sm text-center`}
-        >
+        <div className="w-full py-1.5 sm:py-2 rounded-lg sm:rounded-xl bg-gradient-to-r from-purple-600 via-indigo-600 to-violet-600 group-hover:from-purple-500 group-hover:to-indigo-500 text-white text-[10px] sm:text-xs font-bold shadow-sm text-center transition-colors">
           Use Template
         </div>
       </div>

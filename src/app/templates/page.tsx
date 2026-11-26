@@ -13,20 +13,40 @@ import {
 } from "lucide-react";
 import { FEATURED_TEMPLATES } from "../../data/templates";
 import { TemplateCard } from "../../components/TemplateCard";
+import { UserAccountMenu } from "../../components/UserAccountMenu";
+import { useHiddenTemplateIds } from "../../lib/backend/templateVisibility";
 
 const CATEGORIES = ["All", "Trends", "Velocity", "Beat Sync", "Cinematic"];
 
 export default function TemplatesGalleryPage() {
   const [selectedCategory, setSelectedCategory] = useState("All");
   const [searchQuery, setSearchQuery] = useState("");
+  const hiddenIds = useHiddenTemplateIds();
 
-  const filteredTemplates = FEATURED_TEMPLATES.filter((tpl) => {
+  const visibleTemplates = FEATURED_TEMPLATES.filter(
+    (tpl) => !hiddenIds.has(tpl.id),
+  );
+
+  const filteredTemplates = visibleTemplates.filter((tpl) => {
     const matchesCategory =
       selectedCategory === "All" || tpl.category === selectedCategory;
-    const matchesQuery =
-      tpl.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      tpl.subtitle.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      tpl.tag.toLowerCase().includes(searchQuery.toLowerCase());
+
+    const terms = searchQuery.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    if (terms.length === 0) return matchesCategory;
+
+    const searchableText = [
+      tpl.title,
+      tpl.subtitle,
+      tpl.tag,
+      tpl.category,
+      tpl.bpm,
+      tpl.audioName,
+      ...(tpl.keywords ?? []),
+    ]
+      .join(" ")
+      .toLowerCase();
+
+    const matchesQuery = terms.every((term) => searchableText.includes(term));
     return matchesCategory && matchesQuery;
   });
 
@@ -62,14 +82,17 @@ export default function TemplatesGalleryPage() {
                 </span>
               </div>
             </div>
-            <Link
-              href="/studio"
-              className="inline-flex items-center gap-2 rounded-xl bg-slate-900 hover:bg-purple-600 text-white text-xs font-bold py-2.5 px-4 transition-all shadow-sm cursor-pointer"
-            >
-              <span className="hidden sm:inline">Open Full Studio</span>
-              <span className="sm:hidden">Studio</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </Link>
+            <div className="flex items-center gap-2.5">
+              <UserAccountMenu />
+              <Link
+                href="/studio"
+                className="inline-flex items-center gap-2 rounded-xl bg-slate-900 hover:bg-purple-600 text-white text-xs font-bold py-2.5 px-4 transition-all shadow-sm cursor-pointer"
+              >
+                <span className="hidden sm:inline">Open Full Studio</span>
+                <span className="sm:hidden">Studio</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Link>
+            </div>
           </div>
         </header>
 
@@ -78,7 +101,7 @@ export default function TemplatesGalleryPage() {
             <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-purple-50 border border-purple-200 text-purple-700 text-xs font-bold mb-3 shadow-sm">
               <Sparkles className="w-3.5 h-3.5 text-purple-600" />
               <span>
-                Beat-Matched Presets ({FEATURED_TEMPLATES.length} Available)
+                Beat-Matched Presets ({visibleTemplates.length} Available)
               </span>
             </div>
             <h1 className="text-3xl sm:text-4xl font-black tracking-tight text-slate-950 drop-shadow-sm">

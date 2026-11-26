@@ -23,10 +23,13 @@ import {
   TemplateItem,
 } from "../data/templates";
 import { TemplateCard } from "../components/TemplateCard";
+import { UserAccountMenu } from "../components/UserAccountMenu";
+import { useHiddenTemplateIds } from "../lib/backend/templateVisibility";
 
 export default function HomePage() {
   const router = useRouter();
   const [isNavigatingToStudio, setIsNavigatingToStudio] = useState(false);
+  const hiddenTemplateIds = useHiddenTemplateIds();
 
   const handleGoToStudio = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -34,9 +37,21 @@ export default function HomePage() {
     router.push("/studio");
   };
 
-  // Strictly separated slices for each section
-  const trendingTemplates: TemplateItem[] = TRENDING_TEMPLATES.slice(0, 4);
-  const featuredTemplates: TemplateItem[] = FEATURED_TEMPLATES.slice(0, 4);
+  // Strictly separated slices for each section, filtered by Admin visibility
+  const visibleTrendingTemplates = TRENDING_TEMPLATES.filter(
+    (t) => !hiddenTemplateIds.has(t.id),
+  );
+  const visibleFeaturedTemplates = FEATURED_TEMPLATES.filter(
+    (t) => !hiddenTemplateIds.has(t.id),
+  );
+  const trendingTemplates: TemplateItem[] = visibleTrendingTemplates.slice(
+    0,
+    4,
+  );
+  const featuredTemplates: TemplateItem[] = visibleFeaturedTemplates.slice(
+    0,
+    4,
+  );
 
   return (
     <div className="min-h-screen bg-[#FDFDFF] text-slate-800 font-sans selection:bg-purple-500/20 selection:text-purple-950">
@@ -48,12 +63,12 @@ export default function HomePage() {
         <span className="text-[11px] sm:text-xs">
           Instant 9:16 Reels with beat-synced cuts & zero cloud wait time.
         </span>
-        <button
-          onClick={handleGoToStudio}
+        <Link
+          href="/trends"
           className="font-bold underline underline-offset-2 hover:text-purple-200 transition-colors ml-1 cursor-pointer text-[11px] sm:text-xs"
         >
           Try Free &rarr;
-        </button>
+        </Link>
       </div>
 
       {/* 2. MAIN NAVBAR */}
@@ -95,24 +110,15 @@ export default function HomePage() {
             </button>
           </nav>
 
-          <div className="hidden md:flex items-center gap-3">
-            <button
-              onClick={handleGoToStudio}
-              disabled={isNavigatingToStudio}
-              className="inline-flex items-center gap-2 rounded-xl bg-slate-900 hover:bg-purple-600 text-white text-xs font-bold py-2.5 px-4 transition-all duration-200 shadow-sm cursor-pointer disabled:opacity-75"
+          <div className="flex items-center gap-2.5 sm:gap-3">
+            <UserAccountMenu />
+            <Link
+              href="/trends"
+              className="hidden md:inline-flex items-center gap-2 rounded-xl bg-slate-900 hover:bg-purple-600 text-white text-xs font-bold py-2.5 px-4 transition-all duration-200 shadow-sm cursor-pointer"
             >
-              {isNavigatingToStudio ? (
-                <>
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  Loading Studio...
-                </>
-              ) : (
-                <>
-                  Get Started
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </>
-              )}
-            </button>
+              Get Started
+              <ArrowRight className="w-3.5 h-3.5" />
+            </Link>
           </div>
         </div>
       </header>
@@ -137,31 +143,14 @@ export default function HomePage() {
           the beat, apply cinematic drift, and render instantly in your browser.
         </p>
 
-        {/* HERO CTA BUTTONS */}
-        <div className="mt-6 flex flex-col sm:flex-row items-center justify-center gap-3 relative z-20 w-full sm:w-auto px-4 sm:px-0">
-          <button
-            onClick={handleGoToStudio}
-            disabled={isNavigatingToStudio}
-            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-purple-600 via-indigo-600 to-violet-600 hover:from-purple-500 hover:to-indigo-500 text-white text-sm font-bold py-3.5 sm:py-3 px-6 shadow-lg shadow-purple-600/25 transition-all hover:scale-[1.02] active:scale-95 cursor-pointer disabled:opacity-75"
-          >
-            {isNavigatingToStudio ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin" />
-                Opening Studio...
-              </>
-            ) : (
-              <>
-                Start Editing Free
-                <ArrowRight className="w-4 h-4" />
-              </>
-            )}
-          </button>
-
+        {/* HERO CTA BUTTON */}
+        <div className="mt-6 flex items-center justify-center relative z-20 w-full sm:w-auto px-4 sm:px-0">
           <Link
-            href="/templates"
-            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 hover:border-purple-300 bg-white text-slate-700 text-sm font-bold py-3.5 sm:py-3 px-6 shadow-sm hover:bg-slate-50 transition-all hover:scale-[1.02] cursor-pointer"
+            href="/trends"
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-purple-600 via-indigo-600 to-violet-600 hover:from-purple-500 hover:to-indigo-500 text-white text-sm font-bold py-3.5 sm:py-3 px-6 shadow-lg shadow-purple-600/25 transition-all hover:scale-[1.02] active:scale-95 cursor-pointer"
           >
-            See All Templates
+            Explore Our Trending Templates
+            <ArrowRight className="w-4 h-4" />
           </Link>
         </div>
       </section>
@@ -186,7 +175,7 @@ export default function HomePage() {
             href="/trends"
             className="hidden sm:inline-flex items-center gap-1.5 text-xs font-bold text-rose-600 hover:text-rose-700 transition-colors cursor-pointer"
           >
-            View all {TRENDING_TEMPLATES.length} trends{" "}
+            View all {visibleTrendingTemplates.length} trends{" "}
             <ChevronRight className="w-4 h-4" />
           </Link>
         </div>
@@ -242,7 +231,7 @@ export default function HomePage() {
             href="/templates"
             className="hidden sm:inline-flex items-center gap-1.5 text-xs font-bold text-purple-600 hover:text-purple-700 transition-colors cursor-pointer"
           >
-            View all {FEATURED_TEMPLATES.length} templates{" "}
+            View all {visibleFeaturedTemplates.length} templates{" "}
             <ChevronRight className="w-4 h-4" />
           </Link>
         </div>
@@ -529,7 +518,7 @@ export default function HomePage() {
               </button>
 
               <span className="text-[10px] sm:text-[11px] text-slate-400">
-                100% Free &bull; No watermarks &bull; In-Browser GPU Export
+                100% Free &bull; Instant Downloads &bull; In-Browser GPU Export
               </span>
             </div>
           </div>
@@ -671,10 +660,24 @@ export default function HomePage() {
 
           <div className="mt-10 pt-5 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-400 gap-3 text-center sm:text-left">
             <p>
-              &copy; {new Date().getFullYear()} Clips to Reel. Powered by IntelEra
-              AI. All rights reserved.
+              &copy; {new Date().getFullYear()} Clips to Reel. Powered by
+              IntelEra AI. All rights reserved.
             </p>
-            <p>Built for creators & developers.</p>
+            <div className="flex items-center gap-4">
+              <Link
+                href="/privacy"
+                className="hover:text-purple-600 transition-colors"
+              >
+                Privacy Policy
+              </Link>
+              <Link
+                href="/terms"
+                className="hover:text-purple-600 transition-colors"
+              >
+                Terms of Service
+              </Link>
+              <span>Built for creators &amp; developers.</span>
+            </div>
           </div>
         </div>
       </footer>

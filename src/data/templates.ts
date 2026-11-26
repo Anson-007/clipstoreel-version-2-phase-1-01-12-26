@@ -1,12 +1,25 @@
 export type TemplateMediaType = "photos" | "videos" | "mixed";
 
+export type TemplateCategory =
+  | "Products"
+  | "Gym"
+  | "Christmas"
+  | "New Year"
+  | "Fan Edits"
+  | "Velocity"
+  | "Beat Sync"
+  | "Cinematic"
+  | "Minimal"
+  | "Trends";
+
 export interface TemplateItem {
   id: string;
   title: string;
   subtitle: string;
   bpm: string;
-  category: "Velocity" | "Beat Sync" | "Cinematic" | "Minimal" | "Trends";
+  category: TemplateCategory;
   tag: string;
+  keywords?: string[];
   duration: string;
   cutsCount: number;
   maxSlots: number;
@@ -27,7 +40,7 @@ const buildDefaultPhotos = (id: string, count: number): string[] =>
 const buildDefaultVideos = (id: string, count: number): string[] =>
   Array.from({ length: count }, (_, i) => `/defaults/${id}/${i + 1}.mp4#video`);
 
-// 1. ALL 15 ORIGINAL FEATURED TEMPLATES (Exclusively for Home -> Featured & /templates)
+// 1. ALL 15 FEATURED TEMPLATES (Exclusively for Home -> Featured & /templates)
 export const FEATURED_TEMPLATES: TemplateItem[] = [
   // --- TOP 4 FEATURED ---
   {
@@ -123,7 +136,7 @@ export const FEATURED_TEMPLATES: TemplateItem[] = [
     maxSlots: 10,
     mediaType: "photos",
     requiredMediaLabel: "10 Photos",
-    thumbnail: "/thumbnails/FTSeamless Morph & Swap.png",
+    thumbnail: "/thumbnails/FTSeamless-swap.png",
     previewSnippet: "/a1.png",
     previewVideo: "/previews/FT Thumbnails/FTSeamless-swap.mp4",
     defaultMedia: buildDefaultPhotos("seamless-swap", 10),
@@ -333,8 +346,9 @@ export const FEATURED_TEMPLATES: TemplateItem[] = [
   },
 ];
 
-// 2. ALL 18 TRENDING TEMPLATES (Exclusively for Home -> Trending & /trends)
+// 2. ALL 19 TRENDING TEMPLATES (Exclusively for Home -> Trending & /trends)
 export const TRENDING_TEMPLATES: TemplateItem[] = [
+  // #1 — Always Top
   {
     id: "flash-drop",
     title: "Flash Drop",
@@ -377,6 +391,7 @@ export const TRENDING_TEMPLATES: TemplateItem[] = [
     audioName: "Flash Drop.mp3",
     badgeColor: "from-amber-500 via-rose-500 to-indigo-600",
   },
+  // #2 — Always Second
   {
     id: "beast",
     title: "Beast",
@@ -409,6 +424,108 @@ export const TRENDING_TEMPLATES: TemplateItem[] = [
     href: "/preset/beast",
     audioName: "Beast.mp3",
     badgeColor: "from-amber-500 via-yellow-500 to-rose-600",
+  },
+  // #3 — Product Spotlight Ad
+  {
+    id: "product-spotlight-ad",
+    title: "Product Spotlight Ad",
+    subtitle: "3D Card Flips, Split Masks & 3×3 Glitch",
+    bpm: "112 BPM",
+    category: "Products",
+    tag: "Product Commercial",
+    keywords: [
+      "product",
+      "product ad",
+      "commercial",
+      "ecommerce",
+      "skincare",
+      "cosmetics",
+      "brand",
+      "promo",
+      "shopify",
+      "showcase",
+    ],
+    duration: "22.2s",
+    cutsCount: 5,
+    maxSlots: 5,
+    mediaType: "mixed",
+    requiredMediaLabel: "5 Photos / Clips",
+    thumbnail: "/thumbnails/TTproduct-spotlight-ad.png",
+    previewSnippet: "/defaults/product-spotlight-ad/1.jpg",
+    previewVideo: "/previews/TT Thumbnails/product-spotlight-ad.mp4",
+    defaultMedia: buildDefaultPhotos("product-spotlight-ad", 5),
+    href: "/preset/product-spotlight-ad",
+    audioName: "product spotlight ad.mp3",
+    badgeColor: "from-amber-500 via-teal-500 to-cyan-600",
+  },
+  // #4 — Product Promo
+  {
+    id: "product-promo",
+    title: "Product Promo",
+    subtitle: "5-Panel Intro, 3D Book Flip & Order Now Finale",
+    bpm: "118 BPM",
+    category: "Products",
+    tag: "Product Promo",
+    keywords: [
+      "product",
+      "product promo",
+      "order now",
+      "commercial",
+      "ecommerce",
+      "headphones",
+      "gadgets",
+      "shop",
+      "launch",
+      "brand",
+      "ad",
+    ],
+    duration: "22.1s",
+    cutsCount: 7,
+    maxSlots: 5,
+    mediaType: "mixed",
+    requiredMediaLabel: "5 Photos / Clips",
+    thumbnail: "/thumbnails/TTproduct-promo.png",
+    previewSnippet: "/defaults/product-promo/1.jpg",
+    previewVideo: "/previews/TT Thumbnails/product-promo.mp4",
+    defaultMedia: buildDefaultPhotos("product-promo", 5),
+    href: "/preset/product-promo",
+    audioName: "product promo.mp3",
+    badgeColor: "from-fuchsia-500 via-purple-600 to-cyan-500",
+  },
+  // #5 — New Arrival Showcase
+  {
+    id: "new-arrival-showcase",
+    title: "New Arrival Showcase",
+    subtitle: "3-Card Polaroid Stack & Luxury Dissolves",
+    bpm: "98 BPM",
+    category: "Products",
+    tag: "New Arrival",
+    keywords: [
+      "new arrival",
+      "shop now",
+      "luxury",
+      "perfume",
+      "product",
+      "product ad",
+      "ecommerce",
+      "boutique",
+      "minimal",
+      "aesthetic",
+      "launch",
+      "collection",
+    ],
+    duration: "13.4s",
+    cutsCount: 5,
+    maxSlots: 5,
+    mediaType: "mixed",
+    requiredMediaLabel: "5 Photos / Clips",
+    thumbnail: "/thumbnails/TTnew-arrival-showcase.png",
+    previewSnippet: "/defaults/new-arrival-showcase/1.jpg",
+    previewVideo: "/previews/TT Thumbnails/new-arrival-showcase.mp4",
+    defaultMedia: buildDefaultPhotos("new-arrival-showcase", 5),
+    href: "/preset/new-arrival-showcase",
+    audioName: "new arrival showcase.mp3",
+    badgeColor: "from-purple-600 via-indigo-600 to-violet-600",
   },
   {
     id: "believe-yourself",

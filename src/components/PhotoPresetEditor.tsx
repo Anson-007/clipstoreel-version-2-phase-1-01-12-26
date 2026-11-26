@@ -1,12 +1,24 @@
 "use client";
 
-import React, { useState, useRef, useEffect, useCallback } from "react";
+import React, {
+  useState,
+  useRef,
+  useEffect,
+  useCallback,
+  useMemo,
+} from "react";
 import { Player, PlayerRef } from "@remotion/player";
+import { UserAccountMenu } from "./UserAccountMenu";
 import {
   OutroProps,
   OutroStyle,
   PRESET_GRADIENTS,
 } from "../remotion/OutroCard";
+import { WatermarkedFrame } from "../remotion/WatermarkOverlay";
+import { useAuth } from "../context/AuthContext";
+import { AuthGateModal } from "./AuthGateModal";
+import { trackUsageEvent } from "../lib/backend/analytics";
+import { resolveWatermarkStatus } from "../lib/backend/watermark";
 import { SlotCounterPill } from "./EditorMediaAddons";
 import {
   MediaSlotGrid,
@@ -228,6 +240,48 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
   const [renderProgress, setRenderProgress] = useState(0);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
+  const { user, profile, loading: authLoading } = useAuth();
+  const [showAuthModal, setShowAuthModal] = useState(false);
+  const [shouldWatermark, setShouldWatermark] = useState<boolean>(true);
+  const hasTrackedUploadRef = useRef(false);
+
+  const requireAuth = useCallback((): boolean => {
+    if (authLoading) return false;
+    if (!user) {
+      setShowAuthModal(true);
+      return false;
+    }
+    return true;
+  }, [user, authLoading]);
+
+  // Stable Remotion wrapper component — prevents Player remounts while burning watermark on export
+  const WatermarkedComponent = useMemo<React.ComponentType<any>>(() => {
+    const InnerComponent = component;
+    const Wrapped: React.ComponentType<any> = ({
+      __showWatermark,
+      ...rest
+    }) => (
+      <WatermarkedFrame showWatermark={Boolean(__showWatermark)}>
+        <InnerComponent {...rest} />
+      </WatermarkedFrame>
+    );
+    Wrapped.displayName = `Watermarked(${InnerComponent.displayName || InnerComponent.name || "Template"})`;
+    return Wrapped;
+  }, [component]);
+
+  // Fetch live watermark rule whenever template or signed-in user changes
+  useEffect(() => {
+    let active = true;
+    resolveWatermarkStatus(templateId, user?.id ?? null).then((res) => {
+      if (active) {
+        setShouldWatermark(res.showWatermark);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [templateId, user?.id, profile?.watermark_free]);
+
   const [uploadError, setUploadError] = useState<{
     show: boolean;
     message: string;
@@ -251,6 +305,16 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
     isOutroEnabled,
     outroData.transitionType,
   );
+
+  // Track template open once per visit
+  useEffect(() => {
+    trackUsageEvent({
+      templateId,
+      eventType: "open",
+      userId: user?.id ?? null,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [templateId]);
 
   const ensureOutroVisible = useCallback(
     (startFrameOffset: number = 75) => {
@@ -278,12 +342,13 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
   }, [BASE_DURATION]);
 
   const handleOpenOutroFromGrid = useCallback(() => {
+    if (!requireAuth()) return;
     setActiveTab("branding");
     if (outroData.styleType === "none") {
       setOutroData((prev) => ({ ...prev, styleType: "classic" }));
     }
     ensureOutroVisible(40);
-  }, [outroData.styleType, ensureOutroVisible]);
+  }, [requireAuth, outroData.styleType, ensureOutroVisible]);
 
   useEffect(() => {
     let animationFrameId: number;
@@ -352,6 +417,15 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
     }
 
     if (loaded.length > 0) {
+      if (!hasTrackedUploadRef.current) {
+        hasTrackedUploadRef.current = true;
+        trackUsageEvent({
+          templateId,
+          eventType: "upload",
+          userId: user?.id ?? null,
+        });
+      }
+
       const toPrompt: {
         slotIndex: number;
         imageSrc: string;
@@ -423,6 +497,15 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
     }
 
     if (loaded.length > 0) {
+      if (!hasTrackedUploadRef.current) {
+        hasTrackedUploadRef.current = true;
+        trackUsageEvent({
+          templateId,
+          eventType: "upload",
+          userId: user?.id ?? null,
+        });
+      }
+
       const toPrompt: {
         slotIndex: number;
         imageSrc: string;
@@ -488,6 +571,7 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
   };
 
   const handleReorderSlots = (fromIndex: number, toIndex: number) => {
+    if (!requireAuth()) return;
     setDraftSlots((prev) => {
       const next = [...prev];
       const [moved] = next.splice(fromIndex, 1);
@@ -546,7 +630,7 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
     }
     setIsExporting(true);
     setRenderProgress(0);
-    setStatusMessage("Preparing local buffers...");
+    setStatusMessage("Checking export settings...");
     const dimensions = {
       "1080p": { width: 1080, height: 1920 },
       "2k": { width: 1440, height: 2560 },
@@ -554,6 +638,14 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
     }[resolution];
 
     try {
+      // Always fetch the latest watermark rule right before rendering
+      const { showWatermark: applyWatermark } = await resolveWatermarkStatus(
+        templateId,
+        user?.id ?? null,
+      );
+      setShouldWatermark(applyWatermark);
+
+      setStatusMessage("Preparing local buffers...");
       const photosToRender = hasUnappliedChanges
         ? resolveSlotUrls(draftSlots, false)
         : committedPhotos;
@@ -568,17 +660,19 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
         delayRenderTimeoutInMilliseconds: 90000,
         composition: {
           id: compositionId,
-          component,
+          component: WatermarkedComponent,
           durationInFrames: activeTotalFrames,
           fps,
           width: dimensions.width,
           height: dimensions.height,
+          defaultProps: {},
         },
         inputProps: {
           ...(extraInputProps || {}),
           [mediaPropName]: safePhotos,
           showOutro: isOutroEnabled,
           muteAudio,
+          __showWatermark: applyWatermark,
           outroData: {
             ...outroData,
             logoUrl: outroData.logoUrl
@@ -609,6 +703,15 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
       link.click();
       document.body.removeChild(link);
       URL.revokeObjectURL(downloadUrl);
+
+      trackUsageEvent({
+        templateId,
+        eventType: "export",
+        userId: user?.id ?? null,
+        resolution,
+        hadWatermark: applyWatermark,
+      });
+
       setStatusMessage("Video downloaded successfully!");
       setTimeout(() => {
         setIsExporting(false);
@@ -618,6 +721,15 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
       console.error(err);
       alert(`Export error: ${err.message || "Failed to render video"}`);
       setIsExporting(false);
+    }
+  };
+
+  const handleExportButtonClick = () => {
+    if (!requireAuth()) return;
+    if (isTrending) {
+      setShowExportModal(true);
+    } else {
+      handleExport(false);
     }
   };
 
@@ -650,6 +762,12 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
           audioName={audioName}
         />
       )}
+
+      <AuthGateModal
+        isOpen={showAuthModal}
+        onClose={() => setShowAuthModal(false)}
+        templateTitle={title}
+      />
 
       <ImageCropModal
         isOpen={!!activeCropItem}
@@ -725,12 +843,13 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
           <div className="h-full max-h-[85%] lg:max-h-[80vh] aspect-[9/16] rounded-2xl lg:rounded-[24px] overflow-hidden bg-black relative flex items-center justify-center shadow-2xl ring-1 ring-white/10 lg:ring-slate-900/10">
             <Player
               ref={playerRef}
-              component={component}
+              component={WatermarkedComponent}
               inputProps={{
                 ...(extraInputProps || {}),
                 [mediaPropName]: committedPhotos,
                 showOutro: isOutroEnabled,
                 muteAudio: false,
+                __showWatermark: shouldWatermark,
                 outroData: {
                   ...outroData,
                   styleType:
@@ -840,6 +959,7 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
               </h1>
             </div>
             <div className="flex items-center gap-2 flex-shrink-0">
+              <UserAccountMenu compact />
               <button
                 type="button"
                 onClick={() => setShowTourReplay(true)}
@@ -871,7 +991,9 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
               Media &amp; Layers
             </button>
             <button
-              onClick={() => setActiveTab("branding")}
+              onClick={() => {
+                if (requireAuth()) setActiveTab("branding");
+              }}
               className={`flex-1 py-1.5 text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-1.5 ${activeTab === "branding" ? "bg-white text-amber-700 shadow-sm" : "text-slate-500 hover:text-slate-700"}`}
             >
               Brand Outro
@@ -895,7 +1017,9 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
                   className="hidden"
                 />
                 <button
-                  onClick={() => fileInputRef.current?.click()}
+                  onClick={() => {
+                    if (requireAuth()) fileInputRef.current?.click();
+                  }}
                   className="flex-shrink-0 flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 py-1.5 px-3.5 text-[11px] font-bold text-amber-700 hover:bg-amber-100 cursor-pointer whitespace-nowrap"
                 >
                   <UploadCloud className="w-3.5 h-3.5" />{" "}
@@ -923,7 +1047,19 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
                 </button>
               </div>
 
-              {extraMediaControls}
+              {extraMediaControls && (
+                <div
+                  onClickCapture={(e) => {
+                    if (!user && !authLoading) {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setShowAuthModal(true);
+                    }
+                  }}
+                >
+                  {extraMediaControls}
+                </div>
+              )}
 
               {hasUnappliedChanges && !showEmptySlotPrompt && (
                 <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50/90 px-3 py-2 text-[11px] font-semibold text-amber-900">
@@ -970,6 +1106,7 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
                 slotLabels={slotLabels}
                 accept={accept}
                 addLabel={mediaType === "videos" ? "Add Clip" : "Add Photo"}
+                onRequireAuth={requireAuth}
                 onReorder={handleReorderSlots}
                 onReplaceSlot={handleReplaceSlot}
                 onResetSlot={handleResetSlot}
@@ -1426,9 +1563,7 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
             </button>
           )}
           <button
-            onClick={() =>
-              isTrending ? setShowExportModal(true) : handleExport(false)
-            }
+            onClick={handleExportButtonClick}
             disabled={isExporting || committedPhotos.length === 0}
             className={`w-full flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r ${exportGradient} text-white py-3.5 text-[11px] font-bold shadow-md disabled:opacity-50 cursor-pointer`}
           >
