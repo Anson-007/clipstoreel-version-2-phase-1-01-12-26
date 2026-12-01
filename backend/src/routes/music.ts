@@ -1,6 +1,7 @@
-import { NextResponse } from "next/server";
+import { Router } from "express";
 
-// Curated high-performance fallback tracks
+export const musicRouter = Router();
+
 const BACKUP_TRACKS = [
   {
     id: "f-phonk-1",
@@ -52,27 +53,34 @@ const BACKUP_TRACKS = [
   },
 ];
 
+let cachedHost = "https://discoveryprovider.audius.co";
+let cachedHostAt = 0;
+
 async function getHealthyAudiusHost(): Promise<string> {
+  if (Date.now() - cachedHostAt < 3600_000) {
+    return cachedHost;
+  }
   try {
     const res = await fetch("https://api.audius.co", {
       headers: { Accept: "application/json" },
-      next: { revalidate: 3600 },
     });
-    const json = await res.json();
+    const json = (await res.json()) as { data?: string[] };
     if (json.data && json.data.length > 0) {
-      return json.data[0];
+      cachedHost = json.data[0];
+      cachedHostAt = Date.now();
     }
   } catch {
-    // fallback host
+    // keep fallback host
   }
-  return "https://discoveryprovider.audius.co";
+  return cachedHost;
 }
 
-export async function GET(req: Request) {
-  const { searchParams } = new URL(req.url);
-  const query = searchParams.get("q")?.toLowerCase().trim() || "";
-  const offset = parseInt(searchParams.get("offset") || "0", 10);
-  const limit = parseInt(searchParams.get("limit") || "15", 10);
+musicRouter.get("/", async (req, res) => {
+  const query = String(req.query.q || "")
+    .toLowerCase()
+    .trim();
+  const offset = parseInt(String(req.query.offset || "0"), 10) || 0;
+  const limit = parseInt(String(req.query.limit || "15"), 10) || 15;
 
   try {
     const host = await getHealthyAudiusHost();
@@ -83,20 +91,20 @@ export async function GET(req: Request) {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 4000);
 
-    const res = await fetch(audiusEndpoint, {
+    const response = await fetch(audiusEndpoint, {
       signal: controller.signal,
       headers: { Accept: "application/json" },
     });
     clearTimeout(timeoutId);
 
-    if (res.ok) {
-      const json = await res.json();
+    if (response.ok) {
+      const json = (await response.json()) as { data?: any[] };
       const list = json.data || [];
 
       if (Array.isArray(list) && list.length > 0) {
         const liveTracks = list
-          .filter((t: any) => !t.is_delete && !t.is_premium)
-          .map((t: any) => {
+          .filter((t) => !t.is_delete && !t.is_premium)
+          .map((t) => {
             const minutes = Math.floor((t.duration || 120) / 60);
             const seconds = String((t.duration || 120) % 60).padStart(2, "0");
             return {
@@ -110,18 +118,19 @@ export async function GET(req: Request) {
           });
 
         if (liveTracks.length > 0) {
-          return NextResponse.json({
+          res.json({
             tracks: liveTracks,
             hasMore: liveTracks.length >= limit,
           });
+          return;
         }
       }
     }
-  } catch (err: any) {
-    console.warn("Audius fetch notice:", err.message);
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.warn("[music] Audius fetch notice:", msg);
   }
 
-  // Filter fallback static library if network fails
   const filtered = query
     ? BACKUP_TRACKS.filter(
         (t) =>
@@ -131,8 +140,5 @@ export async function GET(req: Request) {
       )
     : BACKUP_TRACKS;
 
-  return NextResponse.json({
-    tracks: filtered,
-    hasMore: false,
-  });
-}
+  res.json({ tracks: filtered, hasMore: false });
+});

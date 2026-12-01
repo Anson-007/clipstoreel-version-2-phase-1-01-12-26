@@ -43,6 +43,7 @@ import {
   Settings2,
 } from "lucide-react";
 import Link from "next/link";
+import { apiFetch } from "../../lib/backend/apiClient";
 
 const MOTION_COMBOS: MotionComboPreset[] = [
   {
@@ -263,11 +264,12 @@ export default function StudioPage() {
       setHasMore(true);
     }
     try {
-      const url = term
+      const path = term
         ? `/api/music?q=${encodeURIComponent(term)}&offset=0&limit=15`
         : `/api/music?offset=0&limit=15`;
-      const res = await fetch(url);
-      const data = await res.json();
+      const data = await apiFetch<{ tracks?: AudioTrack[]; hasMore?: boolean }>(
+        path,
+      );
       if (data.tracks && Array.isArray(data.tracks)) {
         setOnlineTracks(data.tracks);
         setHasMore(Boolean(data.hasMore));
@@ -284,15 +286,21 @@ export default function StudioPage() {
     setIsLoadingMore(true);
     try {
       const offset = onlineTracks.length;
-      const url = searchQuery
+      const path = searchQuery
         ? `/api/music?q=${encodeURIComponent(searchQuery)}&offset=${offset}&limit=15`
         : `/api/music?offset=${offset}&limit=15`;
-      const res = await fetch(url);
-      const data = await res.json();
-      if (data.tracks && Array.isArray(data.tracks) && data.tracks.length > 0) {
+      const data = await apiFetch<{ tracks?: AudioTrack[]; hasMore?: boolean }>(
+        path,
+      );
+      const incomingTracks = data.tracks;
+      if (
+        incomingTracks &&
+        Array.isArray(incomingTracks) &&
+        incomingTracks.length > 0
+      ) {
         setOnlineTracks((prev) => {
           const existingIds = new Set(prev.map((t) => t.id));
-          const newUnique = data.tracks.filter(
+          const newUnique = incomingTracks.filter(
             (t: AudioTrack) => !existingIds.has(t.id),
           );
           return [...prev, ...newUnique];

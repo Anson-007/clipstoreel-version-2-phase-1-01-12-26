@@ -1,4 +1,4 @@
-import { getSupabaseClient } from "./supabaseClient";
+import { apiFetch } from "./apiClient";
 import { UsageEventType } from "./types";
 
 interface TrackUsageEventParams {
@@ -15,13 +15,9 @@ const recentOpenTimestamps = new Map<string, number>();
 export async function trackUsageEvent({
   templateId,
   eventType,
-  userId = null,
   resolution,
   hadWatermark,
 }: TrackUsageEventParams): Promise<void> {
-  const supabase = getSupabaseClient();
-  if (!supabase) return;
-
   if (eventType === "open") {
     const now = Date.now();
     const lastLogged = recentOpenTimestamps.get(templateId) ?? 0;
@@ -32,12 +28,14 @@ export async function trackUsageEvent({
   }
 
   try {
-    await supabase.from("usage_events").insert({
-      template_id: templateId,
-      event_type: eventType,
-      user_id: userId,
-      resolution: resolution ?? null,
-      had_watermark: typeof hadWatermark === "boolean" ? hadWatermark : null,
+    await apiFetch<{ ok: boolean }>("/api/analytics/event", {
+      method: "POST",
+      body: {
+        templateId,
+        eventType,
+        resolution: resolution ?? null,
+        hadWatermark: typeof hadWatermark === "boolean" ? hadWatermark : null,
+      },
     });
   } catch (err) {
     // Analytics must never block or break editing/exporting

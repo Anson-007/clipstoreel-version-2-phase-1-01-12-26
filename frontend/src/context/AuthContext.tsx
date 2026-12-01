@@ -9,6 +9,7 @@ import React, {
 } from "react";
 import type { User } from "@supabase/supabase-js";
 import { getSupabaseClient } from "../lib/backend/supabaseClient";
+import { apiFetch } from "../lib/backend/apiClient";
 import type { UserProfile } from "../lib/backend/types";
 
 interface AuthContextValue {
@@ -36,24 +37,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const loadProfile = useCallback(async (userId: string) => {
-    const supabase = getSupabaseClient();
-    if (!supabase) return;
-
-    const { data, error } = await supabase
-      .from("profiles")
-      .select("*")
-      .eq("id", userId)
-      .single();
-
-    if (!error && data) {
-      setProfile(data as UserProfile);
-    }
-
+  const loadProfile = useCallback(async (accessToken?: string) => {
     try {
-      await supabase.rpc("touch_last_seen");
-    } catch {
-      // ignore
+      const res = await apiFetch<{ profile: UserProfile }>("/api/me", {
+        token: accessToken,
+        requireAuth: true,
+      });
+      if (res?.profile) {
+        setProfile(res.profile);
+      }
+    } catch (err) {
+      if (process.env.NODE_ENV === "development") {
+        console.warn("[auth] Failed to load profile from backend:", err);
+      }
     }
   }, []);
 
@@ -70,8 +66,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       if (!active) return;
       const currentUser = session?.user ?? null;
       setUser(currentUser);
-      if (currentUser) {
-        loadProfile(currentUser.id);
+      if (currentUser && session?.access_token) {
+        void loadProfile(session.access_token);
       } else {
         setProfile(null);
       }
@@ -83,8 +79,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     } = supabase.auth.onAuthStateChange((_event, session) => {
       const nextUser = session?.user ?? null;
       setUser(nextUser);
-      if (nextUser) {
-        loadProfile(nextUser.id);
+      if (nextUser && session?.access_token) {
+        void loadProfile(session.access_token);
       } else {
         setProfile(null);
       }
@@ -141,7 +137,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const refreshProfile = useCallback(async () => {
     if (user) {
-      await loadProfile(user.id);
+      await loadProfile();
     }
   }, [user, loadProfile]);
 

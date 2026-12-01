@@ -10,10 +10,8 @@
   },
   "dependencies": {
     "@imgly/background-removal": "^1.7.0",
-    "@remotion/bundler": "^4.0.543",
     "@remotion/media": "^4.0.543",
     "@remotion/player": "^4.0.543",
-    "@remotion/renderer": "^4.0.543",
     "@remotion/transitions": "4.0.540",
     "@remotion/web-renderer": "^4.0.543",
     "@supabase/supabase-js": "^2.119.2",
