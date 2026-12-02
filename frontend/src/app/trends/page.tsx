@@ -2,19 +2,13 @@
 
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
-import {
-  ArrowLeft,
-  Search,
-  Flame,
-  ArrowRight,
-  Clock,
-  TrendingUp,
-} from "lucide-react";
+import { ArrowLeft, Search, Flame, ArrowRight, Clock } from "lucide-react";
 import { TRENDING_TEMPLATES } from "../../data/templates";
 import {
   TRENDS_FILTER_CATEGORIES,
   applyLiveTemplateSettings,
 } from "../../data/templateCatalog";
+import { BrandLogo } from "../../components/BrandLogo";
 import { TemplateCard } from "../../components/TemplateCard";
 import { UserAccountMenu } from "../../components/UserAccountMenu";
 import { useTemplateCatalogSettings } from "../../lib/backend/templateVisibility";
@@ -76,14 +70,13 @@ export default function TrendsGalleryPage() {
               >
                 <ArrowLeft className="w-4 h-4" />
               </Link>
-              <div className="flex items-center gap-2">
-                <div className="h-8 w-8 rounded-xl bg-gradient-to-tr from-rose-500 via-orange-500 to-amber-500 flex items-center justify-center text-white shadow-md shadow-rose-500/20">
-                  <TrendingUp className="w-4 h-4 text-white" />
-                </div>
-                <span className="text-lg sm:text-xl font-black tracking-tight text-slate-900">
-                  Trending Vault
+              <Link href="/" className="flex items-center gap-2.5">
+                <BrandLogo size="sm" />
+                <span className="hidden sm:inline-block h-5 w-px bg-slate-200" />
+                <span className="hidden sm:inline text-xs font-bold text-rose-600 uppercase tracking-wider">
+                  Templates
                 </span>
-              </div>
+              </Link>
             </div>
             <div className="flex items-center gap-2.5">
               <UserAccountMenu />

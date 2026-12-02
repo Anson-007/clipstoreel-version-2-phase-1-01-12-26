@@ -1,4 +1,4 @@
-import express from "express";
+import express, { type Request } from "express";
 import cors from "cors";
 import helmet from "helmet";
 import { env } from "./config/env";
@@ -9,6 +9,8 @@ import { watermarkRouter } from "./routes/watermark";
 import { analyticsRouter } from "./routes/analytics";
 import { adminRouter } from "./routes/admin";
 import { musicRouter } from "./routes/music";
+import { billingRouter } from "./routes/billing";
+import { exportsRouter } from "./routes/exports";
 
 const app = express();
 
@@ -20,7 +22,14 @@ app.use(
     allowedHeaders: ["Content-Type", "Authorization"],
   }),
 );
-app.use(express.json({ limit: "2mb" }));
+app.use(
+  express.json({
+    limit: "2mb",
+    verify: (req, _res, buf) => {
+      (req as Request & { rawBody?: Buffer }).rawBody = buf;
+    },
+  }),
+);
 
 app.use("/api/health", healthRouter);
 app.use("/api/me", meRouter);
@@ -29,6 +38,8 @@ app.use("/api/watermark", watermarkRouter);
 app.use("/api/analytics", analyticsRouter);
 app.use("/api/admin", adminRouter);
 app.use("/api/music", musicRouter);
+app.use("/api/billing", billingRouter);
+app.use("/api/exports", exportsRouter);
 
 app.use((_req, res) => {
   res.status(404).json({ error: "Route not found." });

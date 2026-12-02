@@ -20,7 +20,7 @@ watermarkRouter.get("/", optionalAuth, async (req, res) => {
       userId
         ? supabaseAdmin
             .from("profiles")
-            .select("watermark_free")
+            .select("watermark_free, plan_tier, role")
             .eq("id", userId)
             .maybeSingle()
         : Promise.resolve({ data: null, error: null }),
@@ -35,6 +35,14 @@ watermarkRouter.get("/", optionalAuth, async (req, res) => {
         .eq("id", 1)
         .maybeSingle(),
     ]);
+
+    if (
+      profileRes.data?.plan_tier === "pro" ||
+      profileRes.data?.role === "admin"
+    ) {
+      res.json({ showWatermark: false, reason: "user_pro" });
+      return;
+    }
 
     if (profileRes.data?.watermark_free === true) {
       res.json({ showWatermark: false, reason: "user_vip" });

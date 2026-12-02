@@ -1,15 +1,9 @@
 "use client";
 
 import React from "react";
-import { AbsoluteFill, useVideoConfig } from "remotion";
+import { AbsoluteFill, Img, useVideoConfig } from "remotion";
 
-interface WatermarkOverlayProps {
-  text?: string;
-}
-
-export const WatermarkOverlay: React.FC<WatermarkOverlayProps> = ({
-  text = "clipstoreel",
-}) => {
+export const WatermarkOverlay: React.FC = () => {
   const { width } = useVideoConfig();
   // Base design is 1080x1920; scales cleanly for 2K (1440) and 4K (2160)
   const scale = width / 1080;
@@ -24,55 +18,22 @@ export const WatermarkOverlay: React.FC<WatermarkOverlayProps> = ({
       <div
         style={{
           position: "absolute",
-          top: Math.round(145 * scale),
-          right: Math.round(42 * scale),
-          display: "flex",
-          alignItems: "center",
-          gap: Math.round(10 * scale),
-          padding: `${Math.round(10 * scale)}px ${Math.round(20 * scale)}px`,
-          borderRadius: Math.round(999 * scale),
-          backgroundColor: "rgba(15, 23, 42, 0.36)",
-          border: `${Math.max(1, Math.round(1.5 * scale))}px solid rgba(255, 255, 255, 0.22)`,
-          boxShadow: `0 ${Math.round(6 * scale)}px ${Math.round(20 * scale)}px rgba(0, 0, 0, 0.28)`,
+          bottom: Math.round(210 * scale),
+          right: Math.round(64 * scale),
+          opacity: 0.65,
         }}
       >
-        <div
+        <Img
+          src="/clipstoreel-logo.png"
+          alt="Clips to Reel"
           style={{
-            width: Math.round(22 * scale),
-            height: Math.round(22 * scale),
-            borderRadius: Math.round(6 * scale),
-            background: "linear-gradient(135deg, #9333ea 0%, #6366f1 100%)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            opacity: 0.9,
+            height: Math.round(64 * scale),
+            width: "auto",
+            display: "block",
+            objectFit: "contain",
+            filter: `drop-shadow(0 0 ${Math.round(6 * scale)}px rgba(255, 255, 255, 0.35))`,
           }}
-        >
-          <div
-            style={{
-              width: 0,
-              height: 0,
-              marginLeft: Math.round(2 * scale),
-              borderTop: `${Math.round(5 * scale)}px solid transparent`,
-              borderBottom: `${Math.round(5 * scale)}px solid transparent`,
-              borderLeft: `${Math.round(8 * scale)}px solid #ffffff`,
-            }}
-          />
-        </div>
-        <span
-          style={{
-            fontFamily:
-              'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
-            fontSize: Math.round(26 * scale),
-            fontWeight: 800,
-            letterSpacing: `${(0.4 * scale).toFixed(2)}px`,
-            color: "rgba(255, 255, 255, 0.85)",
-            textShadow: `0 ${Math.round(2 * scale)}px ${Math.round(8 * scale)}px rgba(0, 0, 0, 0.45)`,
-            lineHeight: 1,
-          }}
-        >
-          {text}
-        </span>
+        />
       </div>
     </AbsoluteFill>
   );
@@ -90,7 +51,7 @@ export const WatermarkedFrame: React.FC<WatermarkedFrameProps> = ({
   return (
     <AbsoluteFill>
       {children}
-      {showWatermark && <WatermarkOverlay text="clipstoreel" />}
+      {showWatermark && <WatermarkOverlay />}
     </AbsoluteFill>
   );
 };

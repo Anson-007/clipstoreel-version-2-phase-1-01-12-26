@@ -1,6 +1,7 @@
 import { apiFetch } from "./apiClient";
 
 export type WatermarkReason =
+  | "user_pro"
   | "user_vip"
   | "template_on"
   | "template_off"

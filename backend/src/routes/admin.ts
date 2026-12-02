@@ -45,8 +45,17 @@ adminRouter.get("/dashboard", async (req, res) => {
     .order("created_at", { ascending: false })
     .limit(50);
 
+  let paymentsQuery = supabaseAdmin
+    .from("payments")
+    .select(
+      "id, user_id, razorpay_order_id, razorpay_payment_id, amount_paise, currency, credits_added, status, created_at, paid_at",
+    )
+    .order("created_at", { ascending: false })
+    .limit(50);
+
   if (sinceIso) {
     recentQuery = recentQuery.gte("created_at", sinceIso);
+    paymentsQuery = paymentsQuery.gte("created_at", sinceIso);
   }
 
   const [
@@ -56,6 +65,7 @@ adminRouter.get("/dashboard", async (req, res) => {
     tplStatsRes,
     userCountsRes,
     recentRes,
+    paymentsRes,
   ] = await Promise.all([
     supabaseAdmin
       .from("app_settings")
@@ -70,6 +80,7 @@ adminRouter.get("/dashboard", async (req, res) => {
     userClient.rpc("get_admin_template_stats", { p_since: sinceIso }),
     userClient.rpc("get_admin_user_export_counts", { p_since: sinceIso }),
     recentQuery,
+    paymentsQuery,
   ]);
 
   if (tplStatsRes.error) {
@@ -120,6 +131,7 @@ adminRouter.get("/dashboard", async (req, res) => {
     templateStats,
     userExportCounts,
     recentExports: recentRes.data || [],
+    recentPayments: paymentsRes.data || [],
   });
 });
 
@@ -213,4 +225,61 @@ adminRouter.patch("/users/:userId/watermark-free", async (req, res) => {
   }
 
   res.json({ ok: true });
+});
+
+adminRouter.patch("/users/:userId/plan", async (req, res) => {
+  const userId = req.params.userId;
+  const { planTier, exportCredits, draftSlots } = req.body || {};
+
+  const updates: Record<string, unknown> = {};
+  if (planTier !== undefined) {
+    if (planTier !== "basic" && planTier !== "pro") {
+      res.status(400).json({ error: "planTier must be 'basic' or 'pro'." });
+      return;
+    }
+    updates.plan_tier = planTier;
+  }
+  if (exportCredits !== undefined) {
+    const parsed = Number(exportCredits);
+    if (!Number.isInteger(parsed) || parsed < 0 || parsed > 10000) {
+      res
+        .status(400)
+        .json({
+          error: "exportCredits must be an integer between 0 and 10000.",
+        });
+      return;
+    }
+    updates.export_credits = parsed;
+  }
+  if (draftSlots !== undefined) {
+    const parsed = Number(draftSlots);
+    if (!Number.isInteger(parsed) || parsed < 0 || parsed > 100) {
+      res
+        .status(400)
+        .json({ error: "draftSlots must be an integer between 0 and 100." });
+      return;
+    }
+    updates.draft_slots = parsed;
+  }
+
+  if (Object.keys(updates).length === 0) {
+    res
+      .status(400)
+      .json({ error: "Provide planTier, exportCredits, or draftSlots." });
+    return;
+  }
+
+  const { data, error } = await supabaseAdmin
+    .from("profiles")
+    .update(updates)
+    .eq("id", userId)
+    .select("*")
+    .single();
+
+  if (error) {
+    res.status(500).json({ error: error.message });
+    return;
+  }
+
+  res.json({ profile: data });
 });

@@ -1,5 +1,11 @@
 import { apiFetch } from "./apiClient";
-import type { TemplateSetting, UserProfile, WatermarkMode } from "./types";
+import type {
+  PaymentRecord,
+  PlanTier,
+  TemplateSetting,
+  UserProfile,
+  WatermarkMode,
+} from "./types";
 
 export type AdminTimeframe = "today" | "7d" | "30d" | "all";
 
@@ -34,6 +40,7 @@ export interface AdminDashboardData {
   templateStats: Record<string, TemplateStatsRow>;
   userExportCounts: Record<string, UserExportCountRow>;
   recentExports: RecentExportRow[];
+  recentPayments?: PaymentRecord[];
 }
 
 export function getSinceIso(timeframe: AdminTimeframe): string | null {
@@ -115,4 +122,23 @@ export async function updateUserWatermarkFree(
       body: { watermarkFree },
     },
   );
+}
+
+export async function updateUserPlan(
+  userId: string,
+  params: {
+    planTier?: PlanTier;
+    exportCredits?: number;
+    draftSlots?: number;
+  },
+): Promise<UserProfile> {
+  const res = await apiFetch<{ profile: UserProfile }>(
+    `/api/admin/users/${encodeURIComponent(userId)}/plan`,
+    {
+      method: "PATCH",
+      requireAuth: true,
+      body: params,
+    },
+  );
+  return res.profile;
 }

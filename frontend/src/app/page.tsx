@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { BrandLogo } from "../components/BrandLogo";
 import {
   Play,
   ArrowRight,
@@ -77,33 +78,16 @@ export default function HomePage() {
       {/* 2. MAIN NAVBAR */}
       <header className="sticky top-0 z-40 bg-white/90 backdrop-blur-md border-b border-slate-200/80">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
-          <Link href="/" className="flex items-center gap-2.5 cursor-pointer">
-            <div className="h-8 w-8 rounded-xl bg-gradient-to-tr from-purple-600 via-indigo-600 to-violet-500 flex items-center justify-center text-white shadow-md shadow-purple-500/20">
-              <Play className="w-3.5 h-3.5 fill-white ml-0.5" />
-            </div>
-            <span className="text-lg sm:text-xl font-black tracking-tight text-slate-900">
-              Clips to Reel
-            </span>
+          <Link href="/" className="flex items-center cursor-pointer">
+            <BrandLogo size="md" />
           </Link>
 
           <nav className="hidden md:flex items-center gap-8 text-sm font-semibold text-slate-600">
             <Link
               href="/trends"
-              className="hover:text-rose-600 transition-colors cursor-pointer"
-            >
-              Trending
-            </Link>
-            <Link
-              href="/templates"
               className="hover:text-purple-600 transition-colors cursor-pointer"
             >
               Templates
-            </Link>
-            <Link
-              href="#how-it-works"
-              className="hover:text-purple-600 transition-colors cursor-pointer"
-            >
-              How it Works
             </Link>
             <button
               onClick={handleGoToStudio}
@@ -111,6 +95,18 @@ export default function HomePage() {
             >
               Custom Studio
             </button>
+            <Link
+              href="#how-it-works"
+              className="hover:text-purple-600 transition-colors cursor-pointer"
+            >
+              How it Works
+            </Link>
+            <Link
+              href="/pricing"
+              className="hover:text-amber-600 transition-colors cursor-pointer"
+            >
+              Pricing
+            </Link>
           </nav>
 
           <div className="flex items-center gap-2.5 sm:gap-3">

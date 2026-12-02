@@ -21,6 +21,9 @@ import {
   Clock,
   Layers,
   AlertCircle,
+  CreditCard,
+  Plus,
+  Minus,
 } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import { UserAccountMenu } from "../../components/UserAccountMenu";
@@ -40,10 +43,11 @@ import {
   fetchAdminDashboardData,
   getSinceIso,
   updateGlobalWatermark,
+  updateUserPlan,
   updateUserWatermarkFree,
   upsertTemplateSetting,
 } from "../../lib/backend/admin";
-import type { WatermarkMode } from "../../lib/backend/types";
+import type { PlanTier, WatermarkMode } from "../../lib/backend/types";
 
 const TRENDING_ID_SET = new Set(TRENDING_TEMPLATES.map((t) => t.id));
 const TEMPLATE_MAP = new Map(ALL_TEMPLATES.map((t) => [t.id, t]));
@@ -90,9 +94,9 @@ export default function AdminDashboardPage() {
 
   const [roleWaitDone, setRoleWaitDone] = useState(false);
   const [timeframe, setTimeframe] = useState<AdminTimeframe>("30d");
-  const [activeTab, setActiveTab] = useState<"templates" | "users" | "exports">(
-    "templates",
-  );
+  const [activeTab, setActiveTab] = useState<
+    "templates" | "users" | "exports" | "payments"
+  >("templates");
 
   const [data, setData] = useState<AdminDashboardData | null>(null);
   const [fetching, setFetching] = useState(false);
@@ -109,7 +113,7 @@ export default function AdminDashboardPage() {
     "exports" | "opens" | "conversion" | "title"
   >("exports");
   const [userSearch, setUserSearch] = useState("");
-  const [vipOnly, setVipOnly] = useState(false);
+  const [userSegment, setUserSegment] = useState<"all" | "pro" | "vip">("all");
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -118,7 +122,6 @@ export default function AdminDashboardPage() {
     }, 2400);
   }, []);
 
-  // Avoid flashing Access Denied while profile is still loading right after auth check
   useEffect(() => {
     if (!user) {
       setRoleWaitDone(true);
@@ -279,12 +282,47 @@ export default function AdminDashboardPage() {
     }
   };
 
+  const handleUpdateUserPlan = async (
+    userId: string,
+    updates: {
+      planTier?: PlanTier;
+      exportCredits?: number;
+      draftSlots?: number;
+    },
+    successMsg: string,
+  ) => {
+    if (!data) return;
+    setSavingKey(`plan_${userId}`);
+    try {
+      const updated = await updateUserPlan(userId, updates);
+      setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              profiles: prev.profiles.map((p) =>
+                p.id === userId ? updated : p,
+              ),
+            }
+          : prev,
+      );
+      if (userId === user?.id) {
+        void refreshProfile();
+      }
+      showToast(successMsg);
+    } catch (err: any) {
+      setErrorMsg(err?.message || "Failed to update user plan.");
+    } finally {
+      setSavingKey(null);
+    }
+  };
+
   // Derived KPIs & lists
   const kpis = useMemo(() => {
     if (!data) {
       return {
         totalUsers: 0,
         newUsersInRange: 0,
+        proUsers: 0,
         vipUsers: 0,
         totalOpens: 0,
         totalUploads: 0,
@@ -296,6 +334,8 @@ export default function AdminDashboardPage() {
         topTemplateExports: 0,
         hiddenCount: 0,
         proCount: 0,
+        paidPaymentsCount: 0,
+        revenueInr: 0,
       };
     }
 
@@ -303,8 +343,10 @@ export default function AdminDashboardPage() {
     const sinceMs = sinceIso ? new Date(sinceIso).getTime() : 0;
 
     let newUsersInRange = 0;
+    let proUsers = 0;
     let vipUsers = 0;
     for (const p of data.profiles) {
+      if (p.plan_tier === "pro") proUsers++;
       if (p.watermark_free) vipUsers++;
       if (!sinceIso || new Date(p.created_at).getTime() >= sinceMs) {
         newUsersInRange++;
@@ -342,12 +384,22 @@ export default function AdminDashboardPage() {
         : Boolean(t.isPremium);
     }).length;
 
+    let paidPaymentsCount = 0;
+    let revenuePaise = 0;
+    for (const pay of data.recentPayments || []) {
+      if (pay.status === "paid") {
+        paidPaymentsCount++;
+        revenuePaise += pay.amount_paise;
+      }
+    }
+
     const conversionRate =
       totalOpens > 0 ? Math.round((totalExports / totalOpens) * 1000) / 10 : 0;
 
     return {
       totalUsers: data.profiles.length,
       newUsersInRange,
+      proUsers,
       vipUsers,
       totalOpens,
       totalUploads,
@@ -359,6 +411,8 @@ export default function AdminDashboardPage() {
       topTemplateExports: topExports,
       hiddenCount,
       proCount,
+      paidPaymentsCount,
+      revenueInr: Math.round(revenuePaise / 100),
     };
   }, [data, timeframe]);
 
@@ -442,14 +496,15 @@ export default function AdminDashboardPage() {
     if (!data) return [];
     const q = userSearch.trim().toLowerCase();
     return data.profiles.filter((p) => {
-      if (vipOnly && !p.watermark_free) return false;
+      if (userSegment === "pro" && p.plan_tier !== "pro") return false;
+      if (userSegment === "vip" && !p.watermark_free) return false;
       if (!q) return true;
       return (
         p.email.toLowerCase().includes(q) ||
         (p.full_name || "").toLowerCase().includes(q)
       );
     });
-  }, [data, userSearch, vipOnly]);
+  }, [data, userSearch, userSegment]);
 
   const profileMap = useMemo(() => {
     const map = new Map<string, (typeof filteredUsers)[number]>();
@@ -544,6 +599,8 @@ export default function AdminDashboardPage() {
     );
   }
 
+  const recentPayments = data?.recentPayments || [];
+
   // --- MAIN ADMIN DASHBOARD ---
   return (
     <div className="min-h-screen bg-[#FDFDFF] text-slate-800 font-sans">
@@ -574,7 +631,7 @@ export default function AdminDashboardPage() {
                   Clips to Reel Admin
                 </h1>
                 <p className="hidden sm:block text-[10px] text-slate-500 font-medium">
-                  Analytics, Pro Tiers, Categories &amp; Watermarks
+                  Analytics, Pro Tiers, Credits &amp; Payments
                 </p>
               </div>
             </div>
@@ -675,7 +732,8 @@ export default function AdminDashboardPage() {
               {kpis.totalUsers}
             </p>
             <p className="mt-1 text-[11px] text-slate-500">
-              +{kpis.newUsersInRange} in range &bull; {kpis.vipUsers} VIP
+              +{kpis.newUsersInRange} in range &bull; {kpis.proUsers} Pro &bull;{" "}
+              {kpis.vipUsers} VIP
             </p>
           </div>
 
@@ -702,21 +760,21 @@ export default function AdminDashboardPage() {
               {kpis.topTemplateTitle}
             </p>
             <p className="mt-1 text-[11px] text-slate-500">
-              {kpis.topTemplateExports} exports &bull; {kpis.totalOpens} total
-              opens
+              {kpis.topTemplateExports} exports &bull; {kpis.totalOpens} opens
             </p>
           </div>
 
           <div className="rounded-2xl bg-white border border-slate-200/80 p-4 sm:p-5 shadow-sm">
             <div className="flex items-center justify-between text-xs font-bold text-slate-500">
-              <span>Export Conversion</span>
+              <span>Pro Revenue</span>
               <Sparkles className="w-4 h-4 text-emerald-500" />
             </div>
             <p className="mt-2 text-2xl sm:text-3xl font-black text-slate-950">
-              {kpis.conversionRate}%
+              ₹{kpis.revenueInr.toLocaleString("en-IN")}
             </p>
             <p className="mt-1 text-[11px] text-slate-500">
-              {kpis.proCount} Pro &bull; {kpis.hiddenCount} hidden
+              {kpis.paidPaymentsCount} paid &bull; {kpis.conversionRate}% export
+              conv.
             </p>
           </div>
         </section>
@@ -744,7 +802,8 @@ export default function AdminDashboardPage() {
               </h2>
             </div>
             <p className="text-[11px] text-slate-400">
-              Priority: <strong className="text-slate-200">1. User VIP</strong>{" "}
+              Priority:{" "}
+              <strong className="text-slate-200">1. Pro / VIP / Admin</strong>{" "}
               (always clean) &rarr;{" "}
               <strong className="text-slate-200">2. Template Override</strong>{" "}
               (Force ON/OFF) &rarr;{" "}
@@ -795,7 +854,19 @@ export default function AdminDashboardPage() {
             }`}
           >
             <Users className="w-3.5 h-3.5" />
-            Users &amp; VIPs ({data?.profiles.length || 0})
+            Users, Plans &amp; Credits ({data?.profiles.length || 0})
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("payments")}
+            className={`px-4 py-2.5 text-xs font-bold border-b-2 transition-colors whitespace-nowrap cursor-pointer flex items-center gap-1.5 ${
+              activeTab === "payments"
+                ? "border-purple-600 text-purple-700"
+                : "border-transparent text-slate-500 hover:text-slate-800"
+            }`}
+          >
+            <CreditCard className="w-3.5 h-3.5" />
+            Payments ({recentPayments.length})
           </button>
           <button
             type="button"
@@ -1058,7 +1129,7 @@ export default function AdminDashboardPage() {
                                   })}
                                 </div>
                                 <span
-                                  title="Effective status for regular users"
+                                  title="Effective status for Basic users"
                                   className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full whitespace-nowrap ${
                                     effectiveWatermark
                                       ? "bg-purple-50 text-purple-700"
@@ -1113,7 +1184,7 @@ export default function AdminDashboardPage() {
           </section>
         )}
 
-        {/* TAB 2: USERS & VIPS */}
+        {/* TAB 2: USERS, PLANS & CREDITS */}
         {activeTab === "users" && (
           <section className="space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -1128,18 +1199,28 @@ export default function AdminDashboardPage() {
                 <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
               </div>
 
-              <button
-                type="button"
-                onClick={() => setVipOnly((prev) => !prev)}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
-                  vipOnly
-                    ? "bg-emerald-600 text-white border-emerald-600"
-                    : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
-                }`}
-              >
-                <Crown className="w-3.5 h-3.5" />
-                VIP Watermark-Free Only ({kpis.vipUsers})
-              </button>
+              <div className="flex items-center gap-1.5 overflow-x-auto">
+                {(
+                  [
+                    { id: "all", label: `All (${kpis.totalUsers})` },
+                    { id: "pro", label: `Pro (${kpis.proUsers})` },
+                    { id: "vip", label: `VIP (${kpis.vipUsers})` },
+                  ] as const
+                ).map((seg) => (
+                  <button
+                    key={seg.id}
+                    type="button"
+                    onClick={() => setUserSegment(seg.id)}
+                    className={`px-3 py-1.5 rounded-full text-[11px] font-bold whitespace-nowrap cursor-pointer transition-colors ${
+                      userSegment === seg.id
+                        ? "bg-slate-900 text-white"
+                        : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-50"
+                    }`}
+                  >
+                    {seg.label}
+                  </button>
+                ))}
+              </div>
             </div>
 
             <div className="rounded-2xl bg-white border border-slate-200/80 shadow-sm overflow-hidden">
@@ -1148,12 +1229,12 @@ export default function AdminDashboardPage() {
                   <thead>
                     <tr className="border-b border-slate-100 bg-slate-50/80 text-[10px] font-bold uppercase tracking-wider text-slate-500">
                       <th className="py-3 px-4">User</th>
-                      <th className="py-3 px-3">Role</th>
+                      <th className="py-3 px-3">Plan</th>
+                      <th className="py-3 px-3">Export Credits</th>
                       <th className="py-3 px-3 text-right">Exports</th>
                       <th className="py-3 px-3">Last Active</th>
-                      <th className="py-3 px-3">Joined</th>
                       <th className="py-3 px-4 text-right">
-                        Watermark-Free (VIP)
+                        Free VIP Override
                       </th>
                     </tr>
                   </thead>
@@ -1176,7 +1257,10 @@ export default function AdminDashboardPage() {
                           p.email?.[0] ||
                           "U"
                         ).toUpperCase();
-                        const isBusy = savingKey === `user_${p.id}`;
+                        const isVipBusy = savingKey === `user_${p.id}`;
+                        const isPlanBusy = savingKey === `plan_${p.id}`;
+                        const isPro = p.plan_tier === "pro";
+                        const credits = Number(p.export_credits ?? 5);
 
                         return (
                           <tr
@@ -1184,7 +1268,7 @@ export default function AdminDashboardPage() {
                             className="hover:bg-slate-50/70 transition-colors"
                           >
                             <td className="py-3 px-4">
-                              <div className="flex items-center gap-2.5 min-w-[200px]">
+                              <div className="flex items-center gap-2.5 min-w-[190px]">
                                 {p.avatar_url ? (
                                   <img
                                     src={p.avatar_url}
@@ -1198,9 +1282,17 @@ export default function AdminDashboardPage() {
                                   </div>
                                 )}
                                 <div className="min-w-0">
-                                  <p className="font-bold text-slate-900 truncate">
-                                    {p.full_name || "Creator"}
-                                  </p>
+                                  <div className="flex items-center gap-1.5">
+                                    <p className="font-bold text-slate-900 truncate">
+                                      {p.full_name || "Creator"}
+                                    </p>
+                                    {p.role === "admin" && (
+                                      <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-purple-50 text-purple-700 border border-purple-200 text-[9px] font-bold">
+                                        <Shield className="w-2.5 h-2.5" />
+                                        Admin
+                                      </span>
+                                    )}
+                                  </div>
                                   <p className="text-[11px] text-slate-500 truncate">
                                     {p.email}
                                   </p>
@@ -1209,40 +1301,113 @@ export default function AdminDashboardPage() {
                             </td>
 
                             <td className="py-3 px-3">
-                              <span
-                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                                  p.role === "admin"
-                                    ? "bg-purple-50 text-purple-700 border border-purple-200"
-                                    : "bg-slate-100 text-slate-600"
+                              <button
+                                type="button"
+                                disabled={isPlanBusy}
+                                onClick={() =>
+                                  handleUpdateUserPlan(
+                                    p.id,
+                                    {
+                                      planTier: isPro ? "basic" : "pro",
+                                      draftSlots: isPro ? 0 : 2,
+                                    },
+                                    isPro
+                                      ? "Switched user to Basic plan"
+                                      : "Upgraded user to PRO plan",
+                                  )
+                                }
+                                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap ${
+                                  isPro
+                                    ? "bg-amber-50 text-amber-800 border-amber-300 hover:bg-amber-100"
+                                    : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100"
                                 }`}
                               >
-                                {p.role === "admin" && (
-                                  <Shield className="w-2.5 h-2.5" />
-                                )}
-                                {p.role === "admin" ? "Admin" : "User"}
-                              </span>
+                                <Crown
+                                  className={`w-3 h-3 ${
+                                    isPro
+                                      ? "text-amber-500 fill-amber-400"
+                                      : "text-slate-400"
+                                  }`}
+                                />
+                                {isPro ? "PRO" : "Basic"}
+                              </button>
+                            </td>
+
+                            <td className="py-3 px-3">
+                              <div className="flex items-center gap-1.5 whitespace-nowrap">
+                                <button
+                                  type="button"
+                                  disabled={isPlanBusy || credits <= 0}
+                                  title="Subtract 1 credit"
+                                  onClick={() =>
+                                    handleUpdateUserPlan(
+                                      p.id,
+                                      {
+                                        exportCredits: Math.max(0, credits - 1),
+                                      },
+                                      `Set credits to ${Math.max(0, credits - 1)}`,
+                                    )
+                                  }
+                                  className="h-6 w-6 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 flex items-center justify-center text-slate-600 cursor-pointer disabled:opacity-40"
+                                >
+                                  <Minus className="w-3 h-3" />
+                                </button>
+                                <span className="min-w-[28px] text-center font-mono font-black text-slate-900">
+                                  {credits}
+                                </span>
+                                <button
+                                  type="button"
+                                  disabled={isPlanBusy}
+                                  title="Add 1 credit"
+                                  onClick={() =>
+                                    handleUpdateUserPlan(
+                                      p.id,
+                                      { exportCredits: credits + 1 },
+                                      `Set credits to ${credits + 1}`,
+                                    )
+                                  }
+                                  className="h-6 w-6 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 flex items-center justify-center text-slate-600 cursor-pointer disabled:opacity-40"
+                                >
+                                  <Plus className="w-3 h-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isPlanBusy}
+                                  title="Grant ₹500 Pro Pack (+13 credits & PRO tier)"
+                                  onClick={() =>
+                                    handleUpdateUserPlan(
+                                      p.id,
+                                      {
+                                        planTier: "pro",
+                                        exportCredits: credits + 13,
+                                        draftSlots: 2,
+                                      },
+                                      `Granted Pro Pack (+13 credits → ${credits + 13})`,
+                                    )
+                                  }
+                                  className="ml-1 px-2 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 text-[10px] font-bold cursor-pointer disabled:opacity-40"
+                                >
+                                  +13 Pro
+                                </button>
+                              </div>
                             </td>
 
                             <td className="py-3 px-3 text-right font-mono font-bold text-slate-900">
                               {expCount}
                             </td>
 
-                            <td className="py-3 px-3 text-[11px] text-slate-600">
+                            <td className="py-3 px-3 text-[11px] text-slate-600 whitespace-nowrap">
                               {formatRelativeDate(p.last_seen_at)}
-                            </td>
-
-                            <td className="py-3 px-3 text-[11px] text-slate-500">
-                              {formatRelativeDate(p.created_at)}
                             </td>
 
                             <td className="py-3 px-4 text-right">
                               <button
                                 type="button"
-                                disabled={isBusy}
+                                disabled={isVipBusy}
                                 onClick={() =>
                                   handleToggleUserVip(p.id, !p.watermark_free)
                                 }
-                                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer disabled:opacity-50 ${
+                                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap ${
                                   p.watermark_free
                                     ? "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100"
                                     : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
@@ -1269,7 +1434,98 @@ export default function AdminDashboardPage() {
           </section>
         )}
 
-        {/* TAB 3: RECENT EXPORTS */}
+        {/* TAB 3: PAYMENTS */}
+        {activeTab === "payments" && (
+          <section className="rounded-2xl bg-white border border-slate-200/80 shadow-sm overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-100 bg-slate-50/80 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    <th className="py-3 px-4">Time</th>
+                    <th className="py-3 px-4">User</th>
+                    <th className="py-3 px-4">Order / Payment ID</th>
+                    <th className="py-3 px-3">Amount</th>
+                    <th className="py-3 px-3">Credits</th>
+                    <th className="py-3 px-4 text-right">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-xs">
+                  {recentPayments.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={6}
+                        className="py-10 text-center text-slate-400 font-medium"
+                      >
+                        No Razorpay payments recorded in this timeframe yet.
+                      </td>
+                    </tr>
+                  ) : (
+                    recentPayments.map((pay) => {
+                      const u = pay.user_id
+                        ? profileMap.get(pay.user_id)
+                        : null;
+                      return (
+                        <tr
+                          key={pay.id}
+                          className="hover:bg-slate-50/70 transition-colors"
+                        >
+                          <td className="py-3 px-4 text-[11px] text-slate-500 whitespace-nowrap">
+                            {formatDateTime(pay.paid_at || pay.created_at)}
+                          </td>
+                          <td className="py-3 px-4">
+                            {u ? (
+                              <div>
+                                <p className="font-bold text-slate-900">
+                                  {u.full_name || "Creator"}
+                                </p>
+                                <p className="text-[10px] text-slate-500">
+                                  {u.email}
+                                </p>
+                              </div>
+                            ) : (
+                              <span className="text-slate-400 font-mono text-[10px]">
+                                {pay.user_id || "—"}
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-3 px-4 font-mono text-[11px] text-slate-700">
+                            <div>{pay.razorpay_order_id}</div>
+                            {pay.razorpay_payment_id && (
+                              <div className="text-[10px] text-slate-400">
+                                {pay.razorpay_payment_id}
+                              </div>
+                            )}
+                          </td>
+                          <td className="py-3 px-3 font-bold text-slate-900">
+                            ₹{Math.round(pay.amount_paise / 100)}
+                          </td>
+                          <td className="py-3 px-3 font-bold text-emerald-700">
+                            +{pay.credits_added}
+                          </td>
+                          <td className="py-3 px-4 text-right">
+                            <span
+                              className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold capitalize ${
+                                pay.status === "paid"
+                                  ? "bg-emerald-50 text-emerald-700 border border-emerald-200/70"
+                                  : pay.status === "failed"
+                                    ? "bg-red-50 text-red-700 border border-red-200/70"
+                                    : "bg-slate-100 text-slate-600"
+                              }`}
+                            >
+                              {pay.status}
+                            </span>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        )}
+
+        {/* TAB 4: RECENT EXPORTS */}
         {activeTab === "exports" && (
           <section className="rounded-2xl bg-white border border-slate-200/80 shadow-sm overflow-hidden">
             <div className="overflow-x-auto">

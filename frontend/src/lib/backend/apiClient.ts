@@ -4,6 +4,25 @@ export const API_BASE_URL = (
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000"
 ).replace(/\/+$/, "");
 
+export class ApiError extends Error {
+  status: number;
+  code?: string;
+  data?: Record<string, unknown> | null;
+
+  constructor(
+    message: string,
+    status: number,
+    code?: string,
+    data?: Record<string, unknown> | null,
+  ) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.code = code;
+    this.data = data;
+  }
+}
+
 interface ApiFetchOptions extends Omit<RequestInit, "body"> {
   body?: unknown;
   token?: string | null;
@@ -33,7 +52,7 @@ export async function apiFetch<T>(
 
   const accessToken = await resolveAccessToken(token);
   if (requireAuth && !accessToken) {
-    throw new Error("You must be signed in to perform this action.");
+    throw new ApiError("You must be signed in to perform this action.", 401);
   }
 
   const finalHeaders: Record<string, string> = {
@@ -49,13 +68,17 @@ export async function apiFetch<T>(
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
 
-  const data = await response.json().catch(() => null);
+  const data = (await response.json().catch(() => null)) as Record<
+    string,
+    unknown
+  > | null;
 
   if (!response.ok) {
     const message =
       (data && typeof data.error === "string" && data.error) ||
       `Request failed (${response.status})`;
-    throw new Error(message);
+    const code = data && typeof data.code === "string" ? data.code : undefined;
+    throw new ApiError(message, response.status, code, data);
   }
 
   return data as T;

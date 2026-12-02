@@ -17,8 +17,10 @@ import {
 import { WatermarkedFrame } from "../remotion/WatermarkOverlay";
 import { useAuth } from "../context/AuthContext";
 import { AuthGateModal } from "./AuthGateModal";
+import { UpgradeProModal, type UpgradeReason } from "./UpgradeProModal";
 import { trackUsageEvent } from "../lib/backend/analytics";
 import { resolveWatermarkStatus } from "../lib/backend/watermark";
+import { checkExportAccess, consumeExportCredit } from "../lib/backend/billing";
 import { SlotCounterPill } from "./EditorMediaAddons";
 import {
   MediaSlotGrid,
@@ -236,12 +238,17 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
 
   const [resolution, setResolution] = useState<"1080p" | "2k" | "4k">("1080p");
   const [showExportModal, setShowExportModal] = useState(false);
+  const [checkingExportAccess, setCheckingExportAccess] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [renderProgress, setRenderProgress] = useState(0);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
-  const { user, profile, loading: authLoading } = useAuth();
+  const { user, profile, loading: authLoading, refreshProfile } = useAuth();
   const [showAuthModal, setShowAuthModal] = useState(false);
+  const [upgradeModal, setUpgradeModal] = useState<{
+    isOpen: boolean;
+    reason: UpgradeReason;
+  }>({ isOpen: false, reason: "upgrade" });
   const [shouldWatermark, setShouldWatermark] = useState<boolean>(true);
   const hasTrackedUploadRef = useRef(false);
 
@@ -269,7 +276,7 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
     return Wrapped;
   }, [component]);
 
-  // Fetch live watermark rule whenever template or signed-in user changes
+  // Fetch live watermark rule whenever template, user, Pro tier, or VIP changes
   useEffect(() => {
     let active = true;
     resolveWatermarkStatus(templateId, user?.id ?? null).then((res) => {
@@ -280,7 +287,7 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
     return () => {
       active = false;
     };
-  }, [templateId, user?.id, profile?.watermark_free]);
+  }, [templateId, user?.id, profile?.watermark_free, profile?.plan_tier]);
 
   const [uploadError, setUploadError] = useState<{
     show: boolean;
@@ -630,7 +637,7 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
     }
     setIsExporting(true);
     setRenderProgress(0);
-    setStatusMessage("Checking export settings...");
+    setStatusMessage("Verifying plan & export credits...");
     const dimensions = {
       "1080p": { width: 1080, height: 1920 },
       "2k": { width: 1440, height: 2560 },
@@ -638,11 +645,26 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
     }[resolution];
 
     try {
-      // Always fetch the latest watermark rule right before rendering
-      const { showWatermark: applyWatermark } = await resolveWatermarkStatus(
-        templateId,
-        user?.id ?? null,
-      );
+      // Step 1: Server-side pre-flight check (no credit deducted yet)
+      const precheck = await checkExportAccess(templateId);
+      if (!precheck.allowed) {
+        setIsExporting(false);
+        setStatusMessage(null);
+        setUpgradeModal({
+          isOpen: true,
+          reason:
+            precheck.code === "PRO_TEMPLATE_REQUIRED"
+              ? "pro_template"
+              : "no_credits",
+        });
+        return;
+      }
+
+      const applyWatermark =
+        typeof precheck.showWatermark === "boolean"
+          ? precheck.showWatermark
+          : (await resolveWatermarkStatus(templateId, user?.id ?? null))
+              .showWatermark;
       setShouldWatermark(applyWatermark);
 
       setStatusMessage("Preparing local buffers...");
@@ -695,6 +717,24 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
       });
 
       const blob = await getBlob();
+
+      // Step 2: Deduct 1 credit atomically only after GPU render succeeded
+      setStatusMessage("Finalizing export...");
+      const consumed = await consumeExportCredit(templateId);
+      if (!consumed.allowed) {
+        setIsExporting(false);
+        setRenderProgress(0);
+        setStatusMessage(null);
+        setUpgradeModal({
+          isOpen: true,
+          reason:
+            consumed.code === "PRO_TEMPLATE_REQUIRED"
+              ? "pro_template"
+              : "no_credits",
+        });
+        return;
+      }
+
       const downloadUrl = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = downloadUrl;
@@ -703,6 +743,8 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
       link.click();
       document.body.removeChild(link);
       URL.revokeObjectURL(downloadUrl);
+
+      void refreshProfile();
 
       trackUsageEvent({
         templateId,
@@ -721,15 +763,44 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
       console.error(err);
       alert(`Export error: ${err.message || "Failed to render video"}`);
       setIsExporting(false);
+      setRenderProgress(0);
+      setStatusMessage(null);
     }
   };
 
-  const handleExportButtonClick = () => {
+  const handleExportButtonClick = async () => {
     if (!requireAuth()) return;
-    if (isTrending) {
-      setShowExportModal(true);
-    } else {
-      handleExport(false);
+    if (checkingExportAccess || isExporting) return;
+
+    setCheckingExportAccess(true);
+    try {
+      const access = await checkExportAccess(templateId);
+      if (!access.allowed) {
+        setUpgradeModal({
+          isOpen: true,
+          reason:
+            access.code === "PRO_TEMPLATE_REQUIRED"
+              ? "pro_template"
+              : "no_credits",
+        });
+        return;
+      }
+
+      if (typeof access.showWatermark === "boolean") {
+        setShouldWatermark(access.showWatermark);
+      }
+
+      if (isTrending) {
+        setShowExportModal(true);
+      } else {
+        void handleExport(false);
+      }
+    } catch (err: any) {
+      alert(
+        err?.message || "Could not verify export access. Please try again.",
+      );
+    } finally {
+      setCheckingExportAccess(false);
     }
   };
 
@@ -767,6 +838,17 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
         isOpen={showAuthModal}
         onClose={() => setShowAuthModal(false)}
         templateTitle={title}
+      />
+
+      <UpgradeProModal
+        isOpen={upgradeModal.isOpen}
+        onClose={() => setUpgradeModal((prev) => ({ ...prev, isOpen: false }))}
+        reason={upgradeModal.reason}
+        templateTitle={title}
+        onSuccess={() => {
+          setUpgradeModal((prev) => ({ ...prev, isOpen: false }));
+          setShouldWatermark(false);
+        }}
       />
 
       <ImageCropModal
@@ -1564,11 +1646,24 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
           )}
           <button
             onClick={handleExportButtonClick}
-            disabled={isExporting || committedPhotos.length === 0}
+            disabled={
+              isExporting ||
+              checkingExportAccess ||
+              committedPhotos.length === 0
+            }
             className={`w-full flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r ${exportGradient} text-white py-3.5 text-[11px] font-bold shadow-md disabled:opacity-50 cursor-pointer`}
           >
-            <Download className="w-3.5 h-3.5" />{" "}
-            {isExporting ? "Exporting..." : "Export MP4"}
+            {checkingExportAccess ? (
+              <>
+                <Loader2 className="w-3.5 h-3.5 animate-spin" /> Checking
+                plan...
+              </>
+            ) : (
+              <>
+                <Download className="w-3.5 h-3.5" />{" "}
+                {isExporting ? "Exporting..." : "Export MP4"}
+              </>
+            )}
           </button>
         </div>
       </aside>
