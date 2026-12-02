@@ -16,6 +16,7 @@ export interface SlotMediaItem {
   originalUrl?: string;
   defaultUrl: string;
   isUserUploaded: boolean;
+  storagePath?: string;
 }
 
 export function isVideoUrl(url: string): boolean {

@@ -11,6 +11,7 @@ import { adminRouter } from "./routes/admin";
 import { musicRouter } from "./routes/music";
 import { billingRouter } from "./routes/billing";
 import { exportsRouter } from "./routes/exports";
+import { draftsRouter } from "./routes/drafts";
 
 const app = express();
 
@@ -40,6 +41,7 @@ app.use("/api/admin", adminRouter);
 app.use("/api/music", musicRouter);
 app.use("/api/billing", billingRouter);
 app.use("/api/exports", exportsRouter);
+app.use("/api/drafts", draftsRouter);
 
 app.use((_req, res) => {
   res.status(404).json({ error: "Route not found." });

@@ -19,7 +19,11 @@ import {
   type ProPackInfo,
 } from "../lib/backend/billing";
 
-export type UpgradeReason = "pro_template" | "no_credits" | "upgrade";
+export type UpgradeReason =
+  | "pro_template"
+  | "no_credits"
+  | "pro_drafts"
+  | "upgrade";
 
 interface UpgradeProModalProps {
   isOpen: boolean;
@@ -127,16 +131,20 @@ export const UpgradeProModal: React.FC<UpgradeProModalProps> = ({
       ? `Unlock ${templateTitle || "Pro Templates"}`
       : reason === "no_credits"
         ? "You're Out of Export Credits"
-        : isAlreadyPro
-          ? "Top Up +13 Pro Export Credits"
-          : "Upgrade to Clips to Reel Pro";
+        : reason === "pro_drafts"
+          ? "Unlock Pro Cloud Drafts"
+          : isAlreadyPro
+            ? "Top Up +13 Pro Export Credits"
+            : "Upgrade to Clips to Reel Pro";
 
   const subheading =
     reason === "pro_template"
       ? "Your photos and preview are saved right here. Upgrade to the ₹500 Pro Pack to export this Pro template without any watermark."
       : reason === "no_credits"
         ? "Add +13 watermark-free HD/4K exports and unlock all Pro templates with a single one-time ₹500 pack."
-        : "One-time ₹500 pack — no recurring auto-debit. Credits add right on top of your existing balance.";
+        : reason === "pro_drafts"
+          ? "Save up to 2 template projects to the cloud with all uploaded media, outro settings, and text edits so you can resume anytime."
+          : "One-time ₹500 pack — no recurring auto-debit. Credits add right on top of your existing balance.";
 
   const handleCheckout = async () => {
     setErrorMsg(null);
@@ -225,7 +233,6 @@ export const UpgradeProModal: React.FC<UpgradeProModalProps> = ({
   return (
     <div className="fixed inset-0 z-[100] bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-200">
       <div className="relative w-full max-w-md rounded-3xl bg-white border border-slate-200 shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200">
-        {/* Top gradient header */}
         <div className="relative bg-gradient-to-br from-slate-950 via-purple-950 to-indigo-950 p-6 text-white">
           <button
             type="button"
@@ -249,7 +256,6 @@ export const UpgradeProModal: React.FC<UpgradeProModalProps> = ({
           </p>
         </div>
 
-        {/* Body */}
         <div className="p-6 space-y-5">
           {successCredits !== null ? (
             <div className="text-center py-4 space-y-3">
@@ -273,7 +279,6 @@ export const UpgradeProModal: React.FC<UpgradeProModalProps> = ({
             </div>
           ) : (
             <>
-              {/* Current balance pill */}
               {user && (
                 <div className="flex items-center justify-between rounded-2xl bg-slate-50 border border-slate-200/80 px-3.5 py-2.5 text-xs">
                   <span className="font-semibold text-slate-500">
@@ -286,7 +291,6 @@ export const UpgradeProModal: React.FC<UpgradeProModalProps> = ({
                 </div>
               )}
 
-              {/* Benefits */}
               <ul className="space-y-2.5 text-xs text-slate-700">
                 {[
                   `+${pack.creditsAdded} export credits added immediately (stacks on your current balance)`,

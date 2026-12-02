@@ -10,6 +10,7 @@ import {
   Crown,
   Zap,
   Sparkles,
+  FolderOpen,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 
@@ -123,7 +124,7 @@ export const UserAccountMenu: React.FC<UserAccountMenuProps> = ({
       </button>
 
       {open && (
-        <div className="absolute right-0 mt-2 w-64 rounded-2xl bg-white border border-slate-200 shadow-xl p-2 z-50 animate-in fade-in zoom-in-95 duration-150">
+        <div className="absolute right-0 mt-2 w-64 rounded-2xl bg-white border border-slate-200 shadow-2xl p-2 z-50 animate-in fade-in zoom-in-95 duration-150">
           <div className="px-3 py-2.5 border-b border-slate-100 space-y-2">
             <div>
               <p className="text-xs font-black text-slate-900 truncate">
@@ -140,7 +141,7 @@ export const UserAccountMenu: React.FC<UserAccountMenuProps> = ({
                     Admin
                   </span>
                 ) : isPro ? (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-gradient-to-r from-amber-400 to-amber-500 text-slate-950 text-[9px] font-black uppercase">
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-gradient-to-r from-amber-400 to-amber-50 text-slate-950 text-[9px] font-black uppercase">
                     <Crown className="w-2.5 h-2.5 fill-slate-950" />
                     PRO
                   </span>
@@ -164,6 +165,22 @@ export const UserAccountMenu: React.FC<UserAccountMenuProps> = ({
           </div>
 
           <div className="pt-1.5 space-y-1">
+            <Link
+              href="/drafts"
+              onClick={() => setOpen(false)}
+              className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs font-bold text-slate-700 hover:bg-slate-50 transition-colors"
+            >
+              <span className="flex items-center gap-2">
+                <FolderOpen className="w-3.5 h-3.5 text-indigo-600" />
+                My Drafts
+              </span>
+              {!isPro && !isAdmin && (
+                <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[9px] font-black uppercase">
+                  Pro
+                </span>
+              )}
+            </Link>
+
             {isAdmin ? (
               <>
                 <Link

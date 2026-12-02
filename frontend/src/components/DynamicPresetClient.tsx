@@ -1,6 +1,12 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import Link from "next/link";
 import { Loader2, Trash2, Type, Video as VideoIcon } from "lucide-react";
 import { PhotoPresetEditor } from "./PhotoPresetEditor";
@@ -49,6 +55,9 @@ export const DynamicPresetClient: React.FC<DynamicPresetClientProps> = ({
   const [uploadedVideo, setUploadedVideo] = useState<string | null>(
     entry?.featureVideo?.defaultVideoUrl ?? null,
   );
+  const [featureVideoStoragePath, setFeatureVideoStoragePath] = useState<
+    string | null
+  >(null);
   const videoInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -87,6 +96,21 @@ export const DynamicPresetClient: React.FC<DynamicPresetClientProps> = ({
       }
     };
   }, [uploadedVideo, entry]);
+
+  const handleRestoreCustomTextValues = useCallback(
+    (values: Record<string, string>) => {
+      setTextValues((prev) => ({ ...prev, ...values }));
+    },
+    [],
+  );
+
+  const handleRestoreFeatureVideo = useCallback(
+    (params: { url: string | null; storagePath: string | null }) => {
+      setUploadedVideo(params.url);
+      setFeatureVideoStoragePath(params.storagePath);
+    },
+    [],
+  );
 
   const extraInputProps = useMemo(() => {
     const props: Record<string, unknown> = {};
@@ -158,6 +182,7 @@ export const DynamicPresetClient: React.FC<DynamicPresetClientProps> = ({
       URL.revokeObjectURL(uploadedVideo);
     }
     setUploadedVideo(tempUrl);
+    setFeatureVideoStoragePath(null);
     if (videoInputRef.current) videoInputRef.current.value = "";
   };
 
@@ -171,6 +196,7 @@ export const DynamicPresetClient: React.FC<DynamicPresetClientProps> = ({
       URL.revokeObjectURL(uploadedVideo);
     }
     setUploadedVideo(null);
+    setFeatureVideoStoragePath(null);
   };
 
   let extraMediaControls: React.ReactNode = undefined;
@@ -339,6 +365,18 @@ export const DynamicPresetClient: React.FC<DynamicPresetClientProps> = ({
       mediaPropName={entry.mediaPropName}
       extraInputProps={extraInputProps}
       extraMediaControls={extraMediaControls}
+      customTextValues={entry.textControls ? textValues : undefined}
+      onRestoreCustomTextValues={
+        entry.textControls ? handleRestoreCustomTextValues : undefined
+      }
+      hasFeatureVideo={Boolean(entry.featureVideo)}
+      featureVideoUrl={uploadedVideo}
+      featureVideoDefaultUrl={entry.featureVideo?.defaultVideoUrl ?? null}
+      featureVideoStoragePath={featureVideoStoragePath}
+      onFeatureVideoStoragePathChange={setFeatureVideoStoragePath}
+      onRestoreFeatureVideo={
+        entry.featureVideo ? handleRestoreFeatureVideo : undefined
+      }
     />
   );
 };

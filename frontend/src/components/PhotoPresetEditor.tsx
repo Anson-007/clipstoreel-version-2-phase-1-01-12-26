@@ -18,15 +18,30 @@ import { WatermarkedFrame } from "../remotion/WatermarkOverlay";
 import { useAuth } from "../context/AuthContext";
 import { AuthGateModal } from "./AuthGateModal";
 import { UpgradeProModal, type UpgradeReason } from "./UpgradeProModal";
+import { SaveDraftModal } from "./SaveDraftModal";
 import { trackUsageEvent } from "../lib/backend/analytics";
 import { resolveWatermarkStatus } from "../lib/backend/watermark";
 import { checkExportAccess, consumeExportCredit } from "../lib/backend/billing";
+import {
+  deleteDraft,
+  extractDraftErrorCode,
+  getDraftById,
+  getExtensionFromMime,
+  listDrafts,
+  requestDraftUploadUrls,
+  saveDraftMetadata,
+  uploadBlobToDraftStorage,
+  type DraftLimitItem,
+  type DraftSlotState,
+  type DraftStateJson,
+} from "../lib/backend/drafts";
 import { SlotCounterPill } from "./EditorMediaAddons";
 import {
   MediaSlotGrid,
   SlotMediaItem,
   createInitialSlots,
   resolveSlotUrls,
+  isVideoUrl,
 } from "./MediaSlotGrid";
 import { TrendingExportModal } from "./TrendingExportModal";
 import { ImageCropModal } from "./ImageCropModal";
@@ -51,6 +66,9 @@ import {
   Sparkles,
   RefreshCw,
   HelpCircle,
+  Save,
+  Crown,
+  FolderOpen,
 } from "lucide-react";
 
 export type OutroTransitionType = "cut" | "fade" | "slice" | "circle" | "slide";
@@ -67,24 +85,39 @@ const DEFAULT_FALLBACK_PHOTOS = [
 ];
 
 async function ensureDataUrl(url: string): Promise<string> {
+  const hashMatch = url.match(/#(video|image)$/);
+  const hash = hashMatch ? hashMatch[0] : "";
   const cleanUrl = url.replace(/#(video|image)$/, "");
   if (
     cleanUrl.startsWith("data:") ||
     cleanUrl.startsWith("blob:") ||
     cleanUrl.startsWith("/")
-  )
+  ) {
     return url;
+  }
   try {
     const res = await fetch(cleanUrl, { mode: "cors" });
     const blob = await res.blob();
+    if (blob.type.startsWith("video/") || hash === "#video") {
+      return `${URL.createObjectURL(blob)}${hash}`;
+    }
     return new Promise((resolve) => {
       const reader = new FileReader();
-      reader.onloadend = () => resolve(reader.result as string);
+      reader.onloadend = () => resolve(`${reader.result as string}${hash}`);
       reader.readAsDataURL(blob);
     });
   } catch {
     return url;
   }
+}
+
+async function fetchLocalUrlAsBlob(url: string): Promise<Blob> {
+  const cleanUrl = url.replace(/#(video|image)$/, "");
+  const res = await fetch(cleanUrl);
+  if (!res.ok) {
+    throw new Error("Could not read local media file for draft upload.");
+  }
+  return res.blob();
 }
 
 async function inspectImageFile(
@@ -159,6 +192,17 @@ export interface PhotoPresetEditorProps {
   mediaPropName?: string;
   extraInputProps?: Record<string, any>;
   extraMediaControls?: React.ReactNode;
+  customTextValues?: Record<string, string>;
+  onRestoreCustomTextValues?: (values: Record<string, string>) => void;
+  hasFeatureVideo?: boolean;
+  featureVideoUrl?: string | null;
+  featureVideoDefaultUrl?: string | null;
+  featureVideoStoragePath?: string | null;
+  onFeatureVideoStoragePathChange?: (path: string | null) => void;
+  onRestoreFeatureVideo?: (params: {
+    url: string | null;
+    storagePath: string | null;
+  }) => void;
 }
 
 export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
@@ -181,6 +225,14 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
   mediaPropName = "photos",
   extraInputProps,
   extraMediaControls,
+  customTextValues,
+  onRestoreCustomTextValues,
+  hasFeatureVideo = false,
+  featureVideoUrl = null,
+  featureVideoDefaultUrl = null,
+  featureVideoStoragePath = null,
+  onFeatureVideoStoragePathChange,
+  onRestoreFeatureVideo,
 }) => {
   const tplConfig = getTemplateConfig(templateId);
   const title = propTitle || tplConfig?.title || templateId;
@@ -200,6 +252,7 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
   const [committedPhotos, setCommittedPhotos] = useState<string[]>(() =>
     resolveSlotUrls(createInitialSlots(defaultPhotos, maxSlots), false),
   );
+  const [repeatUserPhotosMode, setRepeatUserPhotosMode] = useState(false);
   const [hasUnappliedChanges, setHasUnappliedChanges] = useState(false);
   const [showEmptySlotPrompt, setShowEmptySlotPrompt] = useState(false);
 
@@ -228,6 +281,12 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
     logoOffsetY: 0,
     bgDimOpacity: 0.7,
   });
+  const [outroLogoStoragePath, setOutroLogoStoragePath] = useState<
+    string | null
+  >(null);
+  const [outroBgStoragePath, setOutroBgStoragePath] = useState<string | null>(
+    null,
+  );
 
   const isOutroEnabled = outroData.styleType !== "none";
   const needsBgImage = ["classic", "glass", "split"].includes(
@@ -251,6 +310,27 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
   }>({ isOpen: false, reason: "upgrade" });
   const [shouldWatermark, setShouldWatermark] = useState<boolean>(true);
   const hasTrackedUploadRef = useRef(false);
+
+  // Cloud Drafts state
+  const [activeDraftId, setActiveDraftId] = useState<string | null>(null);
+  const [activeDraftTitle, setActiveDraftTitle] = useState<string>(
+    `${title} Draft`,
+  );
+  const [isLoadingDraft, setIsLoadingDraft] = useState(false);
+  const [draftBannerError, setDraftBannerError] = useState<string | null>(null);
+  const [showSaveDraftModal, setShowSaveDraftModal] = useState(false);
+  const [isSavingDraft, setIsSavingDraft] = useState(false);
+  const [saveProgress, setSaveProgress] = useState<string | null>(null);
+  const [saveErrorMsg, setSaveErrorMsg] = useState<string | null>(null);
+  const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const [draftLimitState, setDraftLimitState] = useState<{
+    maxSlots: number;
+    drafts: DraftLimitItem[];
+  } | null>(null);
+  const loadedDraftIdRef = useRef<string | null>(null);
+
+  const canUseDrafts =
+    profile?.role === "admin" || profile?.plan_tier === "pro";
 
   const requireAuth = useCallback((): boolean => {
     if (authLoading) return false;
@@ -288,6 +368,179 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
       active = false;
     };
   }, [templateId, user?.id, profile?.watermark_free, profile?.plan_tier]);
+
+  // Restore saved cloud draft when URL has ?draft=<id>
+  useEffect(() => {
+    if (typeof window === "undefined" || authLoading) return;
+    const draftParam = new URLSearchParams(window.location.search).get("draft");
+    if (!draftParam) return;
+    if (loadedDraftIdRef.current === draftParam) return;
+
+    if (!user) {
+      setShowAuthModal(true);
+      return;
+    }
+
+    let active = true;
+    setIsLoadingDraft(true);
+    setDraftBannerError(null);
+
+    getDraftById(draftParam)
+      .then((res) => {
+        if (!active) return;
+        const { draft, signedUrls } = res;
+        if (draft.template_id !== templateId) {
+          setDraftBannerError(
+            "This draft belongs to a different template and cannot be loaded here.",
+          );
+          return;
+        }
+
+        const state = draft.state_json;
+        const baseSlots = createInitialSlots(defaultPhotos, maxSlots);
+        const restoredSlots: SlotMediaItem[] = baseSlots.map((base, idx) => {
+          const saved = state?.slots?.find((s) => s.index === idx);
+          if (
+            saved?.isUserUploaded &&
+            saved.storagePath &&
+            signedUrls[saved.storagePath]
+          ) {
+            const rawSigned = signedUrls[saved.storagePath];
+            const hash =
+              saved.mediaKind === "video"
+                ? "#video"
+                : appendMediaHash
+                  ? "#image"
+                  : "";
+            const fullUrl = `${rawSigned}${hash}`;
+            return {
+              ...base,
+              url: fullUrl,
+              originalUrl: fullUrl,
+              isUserUploaded: true,
+              storagePath: saved.storagePath,
+            };
+          }
+          return base;
+        });
+
+        const shouldRepeat = Boolean(state?.repeatUserPhotos);
+        setDraftSlots(restoredSlots);
+        setRepeatUserPhotosMode(shouldRepeat);
+        setCommittedPhotos(resolveSlotUrls(restoredSlots, shouldRepeat));
+        setHasUnappliedChanges(false);
+        setShowEmptySlotPrompt(false);
+
+        if (
+          state?.resolution === "1080p" ||
+          state?.resolution === "2k" ||
+          state?.resolution === "4k"
+        ) {
+          setResolution(state.resolution);
+        }
+
+        if (state?.outro) {
+          const logoPath = state.outro.logoPath || null;
+          const bgPath = state.outro.bgPath || null;
+          setOutroLogoStoragePath(logoPath);
+          setOutroBgStoragePath(bgPath);
+          setOutroData((prev) => ({
+            ...prev,
+            styleType: (state.outro.styleType || "none") as OutroStyle | "none",
+            logoUrl: logoPath ? signedUrls[logoPath] || null : null,
+            bgUrl: bgPath ? signedUrls[bgPath] || null : null,
+            contactText: state.outro.contactText ?? prev.contactText,
+            socialHandle: state.outro.socialHandle ?? prev.socialHandle,
+            customBgColor: state.outro.customBgColor ?? prev.customBgColor,
+            gradientIndex:
+              typeof state.outro.gradientIndex === "number"
+                ? state.outro.gradientIndex
+                : prev.gradientIndex,
+            transitionType: (state.outro.transitionType ||
+              prev.transitionType) as OutroTransitionType,
+            logoAnim: (state.outro.logoAnim ||
+              prev.logoAnim) as UIOutroData["logoAnim"],
+            textAnim: (state.outro.textAnim ||
+              prev.textAnim) as UIOutroData["textAnim"],
+            animSpeed:
+              typeof state.outro.animSpeed === "number"
+                ? state.outro.animSpeed
+                : prev.animSpeed,
+            contactTextSize:
+              typeof state.outro.contactTextSize === "number"
+                ? state.outro.contactTextSize
+                : prev.contactTextSize,
+            socialTextSize:
+              typeof state.outro.socialTextSize === "number"
+                ? state.outro.socialTextSize
+                : prev.socialTextSize,
+            logoScaleMultiplier:
+              typeof state.outro.logoScaleMultiplier === "number"
+                ? state.outro.logoScaleMultiplier
+                : prev.logoScaleMultiplier,
+            logoOffsetY:
+              typeof state.outro.logoOffsetY === "number"
+                ? state.outro.logoOffsetY
+                : prev.logoOffsetY,
+            bgDimOpacity:
+              typeof state.outro.bgDimOpacity === "number"
+                ? state.outro.bgDimOpacity
+                : prev.bgDimOpacity,
+          }));
+        }
+
+        if (state?.customTextValues && onRestoreCustomTextValues) {
+          onRestoreCustomTextValues(state.customTextValues);
+        }
+
+        if (hasFeatureVideo && state?.featureVideo && onRestoreFeatureVideo) {
+          if (state.featureVideo.isRemoved) {
+            onRestoreFeatureVideo({ url: null, storagePath: null });
+          } else if (
+            state.featureVideo.storagePath &&
+            signedUrls[state.featureVideo.storagePath]
+          ) {
+            onRestoreFeatureVideo({
+              url: signedUrls[state.featureVideo.storagePath],
+              storagePath: state.featureVideo.storagePath,
+            });
+          } else {
+            onRestoreFeatureVideo({
+              url: featureVideoDefaultUrl,
+              storagePath: null,
+            });
+          }
+        }
+
+        setActiveDraftId(draft.id);
+        setActiveDraftTitle(draft.title);
+        loadedDraftIdRef.current = draft.id;
+      })
+      .catch((err) => {
+        if (!active) return;
+        setDraftBannerError(
+          err instanceof Error ? err.message : "Failed to load saved draft.",
+        );
+      })
+      .finally(() => {
+        if (active) setIsLoadingDraft(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [
+    authLoading,
+    user,
+    templateId,
+    defaultPhotos,
+    maxSlots,
+    appendMediaHash,
+    hasFeatureVideo,
+    featureVideoDefaultUrl,
+    onRestoreCustomTextValues,
+    onRestoreFeatureVideo,
+  ]);
 
   const [uploadError, setUploadError] = useState<{
     show: boolean;
@@ -401,6 +654,11 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
     const file = e.target.files?.[0];
     if (!file) return;
     const url = URL.createObjectURL(file);
+    if (type === "logo") {
+      setOutroLogoStoragePath(null);
+    } else {
+      setOutroBgStoragePath(null);
+    }
     setOutroData((prev) => ({
       ...prev,
       [type === "logo" ? "logoUrl" : "bgUrl"]: url,
@@ -450,6 +708,7 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
               url: loaded[idx].url,
               originalUrl: loaded[idx].url,
               isUserUploaded: true,
+              storagePath: undefined,
             };
             if (loaded[idx].needsCropPrompt) {
               toPrompt.push({
@@ -468,6 +727,7 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
             url: loaded[idx].url,
             originalUrl: loaded[idx].url,
             isUserUploaded: true,
+            storagePath: undefined,
           };
           if (loaded[idx].needsCropPrompt) {
             toPrompt.push({
@@ -532,6 +792,7 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
             url: loaded[i].url,
             originalUrl: loaded[i].url,
             isUserUploaded: true,
+            storagePath: undefined,
           };
           if (loaded[i].needsCropPrompt) {
             toPrompt.push({
@@ -570,7 +831,9 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
     const finalUrl = appendMediaHash ? `${croppedUrl}#image` : croppedUrl;
     setDraftSlots((prev) =>
       prev.map((slot, i) =>
-        i === slotIndex ? { ...slot, url: finalUrl } : slot,
+        i === slotIndex
+          ? { ...slot, url: finalUrl, storagePath: undefined }
+          : slot,
       ),
     );
     setHasUnappliedChanges(true);
@@ -598,6 +861,7 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
               url: slot.defaultUrl,
               originalUrl: undefined,
               isUserUploaded: false,
+              storagePath: undefined,
             }
           : slot,
       ),
@@ -607,6 +871,7 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
   };
 
   const applyPreview = (repeatUserPhotos: boolean) => {
+    setRepeatUserPhotosMode(repeatUserPhotos);
     const resolved = resolveSlotUrls(draftSlots, repeatUserPhotos);
     setCommittedPhotos(resolved);
     setHasUnappliedChanges(false);
@@ -630,6 +895,303 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
     applyPreview(false);
   };
 
+  // --- CLOUD DRAFT SAVE FLOW ---
+  const handleOpenSaveDraft = async () => {
+    if (!requireAuth()) return;
+    if (!canUseDrafts) {
+      setUpgradeModal({ isOpen: true, reason: "pro_drafts" });
+      return;
+    }
+
+    setSaveErrorMsg(null);
+    setSavedNotice(null);
+    setSaveProgress(null);
+    setDraftLimitState(null);
+
+    // If saving a brand-new draft, check slot count up front so limit popup opens immediately
+    if (!activeDraftId) {
+      try {
+        const res = await listDrafts();
+        if (!res.canUseDrafts) {
+          setUpgradeModal({ isOpen: true, reason: "pro_drafts" });
+          return;
+        }
+        if (res.usedSlots >= res.maxSlots) {
+          setDraftLimitState({
+            maxSlots: res.maxSlots,
+            drafts: res.drafts.map((d) => ({
+              id: d.id,
+              template_id: d.template_id,
+              title: d.title,
+              updated_at: d.updated_at,
+            })),
+          });
+        }
+      } catch {
+        // Proceed to modal; backend will still enforce limits safely
+      }
+    }
+
+    setShowSaveDraftModal(true);
+  };
+
+  const handleDeleteExistingDraftInModal = async (draftIdToDelete: string) => {
+    setSaveErrorMsg(null);
+    try {
+      await deleteDraft(draftIdToDelete);
+      setDraftLimitState((prev) => {
+        if (!prev) return null;
+        const remaining = prev.drafts.filter((d) => d.id !== draftIdToDelete);
+        if (remaining.length < prev.maxSlots) {
+          return null;
+        }
+        return { ...prev, drafts: remaining };
+      });
+    } catch (err) {
+      setSaveErrorMsg(
+        err instanceof Error ? err.message : "Failed to delete draft.",
+      );
+    }
+  };
+
+  const handleConfirmSaveDraft = async (draftTitle: string) => {
+    setIsSavingDraft(true);
+    setSaveErrorMsg(null);
+    setSavedNotice(null);
+    setSaveProgress("Preparing draft media...");
+
+    try {
+      interface PendingUpload {
+        key: string;
+        blob: Blob;
+        extension: string;
+      }
+
+      const pendingUploads: PendingUpload[] = [];
+      const existingSlotPaths: Record<number, string> = {};
+
+      for (let i = 0; i < draftSlots.length; i++) {
+        const slot = draftSlots[i];
+        if (!slot.isUserUploaded) continue;
+        if (slot.storagePath) {
+          existingSlotPaths[i] = slot.storagePath;
+          continue;
+        }
+        const blob = await fetchLocalUrlAsBlob(slot.url);
+        const fallbackExt = isVideoUrl(slot.url) ? "mp4" : "jpg";
+        pendingUploads.push({
+          key: `slot_${i}`,
+          blob,
+          extension: getExtensionFromMime(blob.type, fallbackExt),
+        });
+      }
+
+      let resolvedLogoPath = outroLogoStoragePath;
+      if (
+        !resolvedLogoPath &&
+        outroData.logoUrl &&
+        (outroData.logoUrl.startsWith("blob:") ||
+          outroData.logoUrl.startsWith("data:"))
+      ) {
+        const blob = await fetchLocalUrlAsBlob(outroData.logoUrl);
+        pendingUploads.push({
+          key: "outro_logo",
+          blob,
+          extension: getExtensionFromMime(blob.type, "png"),
+        });
+      }
+
+      let resolvedBgPath = outroBgStoragePath;
+      if (
+        !resolvedBgPath &&
+        outroData.bgUrl &&
+        (outroData.bgUrl.startsWith("blob:") ||
+          outroData.bgUrl.startsWith("data:"))
+      ) {
+        const blob = await fetchLocalUrlAsBlob(outroData.bgUrl);
+        pendingUploads.push({
+          key: "outro_bg",
+          blob,
+          extension: getExtensionFromMime(blob.type, "jpg"),
+        });
+      }
+
+      let resolvedFeatureVideoPath = featureVideoStoragePath;
+      if (
+        hasFeatureVideo &&
+        !resolvedFeatureVideoPath &&
+        featureVideoUrl &&
+        featureVideoUrl !== featureVideoDefaultUrl &&
+        (featureVideoUrl.startsWith("blob:") ||
+          featureVideoUrl.startsWith("data:"))
+      ) {
+        const blob = await fetchLocalUrlAsBlob(featureVideoUrl);
+        pendingUploads.push({
+          key: "feature_video",
+          blob,
+          extension: getExtensionFromMime(blob.type, "mp4"),
+        });
+      }
+
+      let targetDraftId = activeDraftId;
+      const uploadedPathByKey: Record<string, string> = {};
+
+      if (pendingUploads.length > 0) {
+        setSaveProgress("Requesting secure upload links...");
+        const uploadPlan = await requestDraftUploadUrls({
+          draftId: targetDraftId,
+          files: pendingUploads.map((p) => ({
+            key: p.key,
+            extension: p.extension,
+          })),
+        });
+        targetDraftId = uploadPlan.draftId;
+
+        for (let i = 0; i < pendingUploads.length; i++) {
+          const item = pendingUploads[i];
+          const target = uploadPlan.uploads.find((u) => u.key === item.key);
+          if (!target) {
+            throw new Error(`Missing upload URL for ${item.key}.`);
+          }
+          setSaveProgress(
+            `Uploading media (${i + 1}/${pendingUploads.length})...`,
+          );
+          await uploadBlobToDraftStorage(target, item.blob);
+          uploadedPathByKey[item.key] = target.path;
+        }
+      }
+
+      if (uploadedPathByKey["outro_logo"]) {
+        resolvedLogoPath = uploadedPathByKey["outro_logo"];
+      }
+      if (uploadedPathByKey["outro_bg"]) {
+        resolvedBgPath = uploadedPathByKey["outro_bg"];
+      }
+      if (uploadedPathByKey["feature_video"]) {
+        resolvedFeatureVideoPath = uploadedPathByKey["feature_video"];
+      }
+
+      const allStoragePaths: string[] = [];
+      let thumbnailPath: string | null = null;
+      const serializedSlots: DraftSlotState[] = [];
+
+      const updatedDraftSlots = draftSlots.map((slot, i) => {
+        if (!slot.isUserUploaded) {
+          serializedSlots.push({ index: i, isUserUploaded: false });
+          return slot;
+        }
+
+        const finalPath =
+          existingSlotPaths[i] || uploadedPathByKey[`slot_${i}`] || null;
+        const mediaKind: "image" | "video" = isVideoUrl(slot.url)
+          ? "video"
+          : "image";
+
+        if (finalPath) {
+          allStoragePaths.push(finalPath);
+          if (!thumbnailPath && mediaKind === "image") {
+            thumbnailPath = finalPath;
+          }
+        }
+
+        serializedSlots.push({
+          index: i,
+          isUserUploaded: true,
+          storagePath: finalPath,
+          mediaKind,
+        });
+
+        return finalPath ? { ...slot, storagePath: finalPath } : slot;
+      });
+
+      if (resolvedLogoPath) allStoragePaths.push(resolvedLogoPath);
+      if (resolvedBgPath) allStoragePaths.push(resolvedBgPath);
+      if (resolvedFeatureVideoPath)
+        allStoragePaths.push(resolvedFeatureVideoPath);
+
+      const stateJson: DraftStateJson = {
+        version: 1,
+        resolution,
+        repeatUserPhotos: repeatUserPhotosMode,
+        slots: serializedSlots,
+        outro: {
+          styleType: outroData.styleType,
+          logoPath: resolvedLogoPath,
+          bgPath: resolvedBgPath,
+          contactText: outroData.contactText,
+          socialHandle: outroData.socialHandle,
+          customBgColor: outroData.customBgColor,
+          gradientIndex: outroData.gradientIndex,
+          transitionType: outroData.transitionType,
+          logoAnim: outroData.logoAnim,
+          textAnim: outroData.textAnim,
+          animSpeed: outroData.animSpeed,
+          contactTextSize: outroData.contactTextSize,
+          socialTextSize: outroData.socialTextSize,
+          logoScaleMultiplier: outroData.logoScaleMultiplier,
+          logoOffsetY: outroData.logoOffsetY,
+          bgDimOpacity: outroData.bgDimOpacity,
+        },
+        ...(customTextValues ? { customTextValues } : {}),
+        ...(hasFeatureVideo
+          ? {
+              featureVideo: {
+                isRemoved: featureVideoUrl === null,
+                storagePath: resolvedFeatureVideoPath,
+              },
+            }
+          : {}),
+      };
+
+      setSaveProgress("Saving draft to cloud...");
+      const saved = await saveDraftMetadata({
+        id: targetDraftId,
+        templateId,
+        title: draftTitle,
+        stateJson,
+        storagePaths: allStoragePaths,
+        thumbnailPath,
+      });
+
+      setDraftSlots(updatedDraftSlots);
+      setOutroLogoStoragePath(resolvedLogoPath);
+      setOutroBgStoragePath(resolvedBgPath);
+      if (onFeatureVideoStoragePathChange) {
+        onFeatureVideoStoragePathChange(resolvedFeatureVideoPath);
+      }
+
+      setActiveDraftId(saved.draft.id);
+      setActiveDraftTitle(saved.draft.title);
+      loadedDraftIdRef.current = saved.draft.id;
+
+      if (typeof window !== "undefined") {
+        const nextUrl = `${window.location.pathname}?draft=${encodeURIComponent(saved.draft.id)}`;
+        window.history.replaceState(null, "", nextUrl);
+      }
+
+      setSavedNotice(
+        `Saved in slot ${saved.usedSlots} of ${saved.maxSlots}. You can resume anytime from My Drafts.`,
+      );
+    } catch (err) {
+      const parsed = extractDraftErrorCode(err);
+      if (parsed.code === "PRO_DRAFTS_REQUIRED") {
+        setShowSaveDraftModal(false);
+        setUpgradeModal({ isOpen: true, reason: "pro_drafts" });
+      } else if (parsed.code === "DRAFT_LIMIT_REACHED") {
+        setDraftLimitState({
+          maxSlots: parsed.maxSlots ?? 2,
+          drafts: parsed.drafts ?? [],
+        });
+      } else {
+        setSaveErrorMsg(parsed.message);
+      }
+    } finally {
+      setIsSavingDraft(false);
+      setSaveProgress(null);
+    }
+  };
+
+  // --- EXPORT FLOW ---
   const handleExport = async (muteAudio: boolean = false) => {
     setShowExportModal(false);
     if (playerRef.current && playerRef.current.isPlaying()) {
@@ -669,7 +1231,7 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
 
       setStatusMessage("Preparing local buffers...");
       const photosToRender = hasUnappliedChanges
-        ? resolveSlotUrls(draftSlots, false)
+        ? resolveSlotUrls(draftSlots, repeatUserPhotosMode)
         : committedPhotos;
       const safePhotos = await Promise.all(
         photosToRender.map((url) => ensureDataUrl(url)),
@@ -851,6 +1413,23 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
         }}
       />
 
+      <SaveDraftModal
+        isOpen={showSaveDraftModal}
+        onClose={() => {
+          if (!isSavingDraft) setShowSaveDraftModal(false);
+        }}
+        templateTitle={title}
+        activeDraftId={activeDraftId}
+        initialDraftTitle={activeDraftTitle}
+        isSaving={isSavingDraft}
+        saveProgress={saveProgress}
+        errorMsg={saveErrorMsg}
+        savedNotice={savedNotice}
+        limitState={draftLimitState}
+        onConfirmSave={handleConfirmSaveDraft}
+        onDeleteExistingDraft={handleDeleteExistingDraftInModal}
+      />
+
       <ImageCropModal
         isOpen={!!activeCropItem}
         imageSrc={activeCropItem?.imageSrc || null}
@@ -916,9 +1495,14 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
             </div>
           )}
 
-          {isUpdating && !isExporting && (
-            <div className="absolute inset-0 z-40 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm rounded-[24px] pointer-events-none transition-opacity duration-150">
+          {(isUpdating || isLoadingDraft) && !isExporting && (
+            <div className="absolute inset-0 z-40 flex flex-col items-center justify-center gap-2 bg-slate-900/50 backdrop-blur-sm rounded-[24px] pointer-events-none transition-opacity duration-150">
               <Loader2 className="w-8 h-8 text-white animate-spin opacity-80" />
+              {isLoadingDraft && (
+                <span className="text-[11px] font-bold text-white/90">
+                  Restoring cloud draft...
+                </span>
+              )}
             </div>
           )}
 
@@ -1024,7 +1608,8 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
       </main>
 
       <aside className="order-2 lg:order-1 h-[52dvh] lg:h-full w-full lg:w-[480px] flex flex-col bg-white shadow-[0_-10px_40px_rgba(0,0,0,0.2)] rounded-t-[2rem] lg:rounded-none relative z-20 overflow-hidden">
-        <div className="sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-slate-100 pt-3 pb-3 px-4 lg:px-6 space-y-4">
+        {/* z-40 ensures UserAccountMenu dropdown always sits cleanly above MediaSlotGrid labels */}
+        <div className="sticky top-0 z-40 bg-white/95 backdrop-blur border-b border-slate-100 pt-3 pb-3 px-4 lg:px-6 space-y-4">
           <div className="w-full flex justify-center pb-1 lg:hidden">
             <div className="w-12 h-1 bg-slate-200 rounded-full" />
           </div>
@@ -1087,6 +1672,36 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
         </div>
 
         <div className="flex-1 overflow-y-auto w-full pb-36 lg:pb-40 px-4 lg:px-6 pt-4 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
+          {activeDraftId && (
+            <div className="mb-3 flex items-center justify-between gap-2 rounded-xl border border-indigo-200 bg-indigo-50/80 px-3 py-2 text-[11px] font-semibold text-indigo-900">
+              <span className="flex items-center gap-1.5 truncate">
+                <FolderOpen className="w-3.5 h-3.5 text-indigo-600 flex-shrink-0" />
+                <span className="truncate">
+                  Draft: <strong>{activeDraftTitle}</strong>
+                </span>
+              </span>
+              <Link
+                href="/drafts"
+                className="text-[10px] font-bold text-indigo-700 hover:underline flex-shrink-0"
+              >
+                My Drafts
+              </Link>
+            </div>
+          )}
+
+          {draftBannerError && (
+            <div className="mb-3 flex items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-[11px] font-semibold text-red-700">
+              <span>{draftBannerError}</span>
+              <button
+                type="button"
+                onClick={() => setDraftBannerError(null)}
+                className="text-[10px] underline cursor-pointer flex-shrink-0"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
+
           {activeTab === "media" && (
             <div className="space-y-4 animate-in fade-in duration-200">
               <div className="flex gap-2 overflow-x-auto pb-1 [&::-webkit-scrollbar]:hidden">
@@ -1644,27 +2259,50 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
               <RefreshCw className="w-3.5 h-3.5" /> Preview Changes
             </button>
           )}
-          <button
-            onClick={handleExportButtonClick}
-            disabled={
-              isExporting ||
-              checkingExportAccess ||
-              committedPhotos.length === 0
-            }
-            className={`w-full flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r ${exportGradient} text-white py-3.5 text-[11px] font-bold shadow-md disabled:opacity-50 cursor-pointer`}
-          >
-            {checkingExportAccess ? (
-              <>
-                <Loader2 className="w-3.5 h-3.5 animate-spin" /> Checking
-                plan...
-              </>
-            ) : (
-              <>
-                <Download className="w-3.5 h-3.5" />{" "}
-                {isExporting ? "Exporting..." : "Export MP4"}
-              </>
-            )}
-          </button>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleOpenSaveDraft}
+              disabled={isExporting || isSavingDraft || isLoadingDraft}
+              title={
+                canUseDrafts
+                  ? "Save project to cloud drafts"
+                  : "Pro feature — Save up to 2 cloud drafts"
+              }
+              className="flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-800 px-3.5 py-3.5 text-[11px] font-bold shadow-sm transition-colors disabled:opacity-50 cursor-pointer whitespace-nowrap"
+            >
+              {!canUseDrafts ? (
+                <Crown className="w-3.5 h-3.5 text-amber-500 fill-amber-400" />
+              ) : (
+                <Save className="w-3.5 h-3.5 text-indigo-600" />
+              )}
+              <span>{activeDraftId ? "Update Draft" : "Save Draft"}</span>
+            </button>
+
+            <button
+              onClick={handleExportButtonClick}
+              disabled={
+                isExporting ||
+                checkingExportAccess ||
+                isLoadingDraft ||
+                committedPhotos.length === 0
+              }
+              className={`flex-1 flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r ${exportGradient} text-white py-3.5 text-[11px] font-bold shadow-md disabled:opacity-50 cursor-pointer`}
+            >
+              {checkingExportAccess ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" /> Checking
+                  plan...
+                </>
+              ) : (
+                <>
+                  <Download className="w-3.5 h-3.5" />{" "}
+                  {isExporting ? "Exporting..." : "Export MP4"}
+                </>
+              )}
+            </button>
+          </div>
         </div>
       </aside>
     </div>
