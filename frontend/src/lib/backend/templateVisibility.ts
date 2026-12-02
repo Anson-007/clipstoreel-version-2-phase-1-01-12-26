@@ -2,24 +2,41 @@
 
 import { useEffect, useState } from "react";
 import { apiFetch } from "./apiClient";
+import type { PublicTemplateSetting } from "./types";
+
+interface VisibilityResponse {
+  hiddenIds?: string[];
+  settings?: Record<string, PublicTemplateSetting>;
+}
 
 /**
- * Fetches template IDs marked `is_active = false` from the backend API.
- * Fails open (empty set) so public listings always render immediately.
+ * Fetches live template settings (visibility, Pro tier, category override, display order)
+ * from the separated backend API. Fails open so listings always render immediately.
  */
-export function useHiddenTemplateIds(): Set<string> {
+export function useTemplateCatalogSettings(): {
+  hiddenIds: Set<string>;
+  settings: Record<string, PublicTemplateSetting>;
+} {
   const [hiddenIds, setHiddenIds] = useState<Set<string>>(() => new Set());
+  const [settings, setSettings] = useState<
+    Record<string, PublicTemplateSetting>
+  >(() => ({}));
 
   useEffect(() => {
     let active = true;
 
-    apiFetch<{ hiddenIds: string[] }>("/api/templates/visibility")
+    apiFetch<VisibilityResponse>("/api/templates/visibility")
       .then((res) => {
-        if (!active || !Array.isArray(res.hiddenIds)) return;
-        setHiddenIds(new Set(res.hiddenIds));
+        if (!active) return;
+        if (Array.isArray(res.hiddenIds)) {
+          setHiddenIds(new Set(res.hiddenIds));
+        }
+        if (res.settings && typeof res.settings === "object") {
+          setSettings(res.settings);
+        }
       })
       .catch(() => {
-        // Fail open so templates still render if backend is unreachable
+        // Fail open so templates still render if backend is temporarily unreachable
       });
 
     return () => {
@@ -27,5 +44,9 @@ export function useHiddenTemplateIds(): Set<string> {
     };
   }, []);
 
-  return hiddenIds;
+  return { hiddenIds, settings };
+}
+
+export function useHiddenTemplateIds(): Set<string> {
+  return useTemplateCatalogSettings().hiddenIds;
 }

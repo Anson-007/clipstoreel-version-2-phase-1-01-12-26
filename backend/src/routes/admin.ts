@@ -149,7 +149,8 @@ adminRouter.patch("/settings/watermark", async (req, res) => {
 
 adminRouter.put("/templates/:templateId", async (req, res) => {
   const templateId = req.params.templateId;
-  const { watermarkMode, isActive } = req.body || {};
+  const { watermarkMode, isActive, isPremium, category, displayOrder } =
+    req.body || {};
 
   if (!ALLOWED_MODES.has(watermarkMode) || typeof isActive !== "boolean") {
     res
@@ -160,17 +161,27 @@ adminRouter.put("/templates/:templateId", async (req, res) => {
     return;
   }
 
+  const payload: Record<string, unknown> = {
+    template_id: templateId,
+    watermark_mode: watermarkMode,
+    is_active: isActive,
+    updated_at: new Date().toISOString(),
+  };
+
+  if (typeof isPremium === "boolean") {
+    payload.is_premium = isPremium;
+  }
+  if (category === null || typeof category === "string") {
+    payload.category =
+      typeof category === "string" && category.trim() ? category.trim() : null;
+  }
+  if (displayOrder === null || typeof displayOrder === "number") {
+    payload.display_order = displayOrder;
+  }
+
   const { data, error } = await supabaseAdmin
     .from("template_settings")
-    .upsert(
-      {
-        template_id: templateId,
-        watermark_mode: watermarkMode,
-        is_active: isActive,
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: "template_id" },
-    )
+    .upsert(payload, { onConflict: "template_id" })
     .select("*")
     .single();
 

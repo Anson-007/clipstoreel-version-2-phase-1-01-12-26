@@ -2,7 +2,15 @@
 
 import React, { useState, useRef, useMemo } from "react";
 import Link from "next/link";
-import { Music, Volume2, VolumeX, Camera, Film, Layers } from "lucide-react";
+import {
+  Music,
+  Volume2,
+  VolumeX,
+  Camera,
+  Film,
+  Layers,
+  Crown,
+} from "lucide-react";
 import {
   ALL_TEMPLATES,
   FEATURED_TEMPLATES,
@@ -62,6 +70,7 @@ export const TemplateCard: React.FC<TemplateCardProps> = ({
   const isTrending =
     variant === "trending" ||
     (!variant && TRENDING_TEMPLATES.some((t) => t.id === resolvedTpl.id));
+  const isPremium = Boolean(resolvedTpl.isPremium);
 
   const prefix = isTrending ? "TT" : "FT";
   const folder = isTrending ? "TT Thumbnails" : "FT Thumbnails";
@@ -139,9 +148,11 @@ export const TemplateCard: React.FC<TemplateCardProps> = ({
   const activeVidSrc =
     videoCandidates[Math.min(vidIdx, videoCandidates.length - 1)];
 
-  const accentBorderHover = isTrending
-    ? "hover:border-rose-400 hover:shadow-rose-500/15"
-    : "hover:border-purple-400 hover:shadow-purple-500/15";
+  const accentBorderHover = isPremium
+    ? "hover:border-amber-400 hover:shadow-amber-500/20"
+    : isTrending
+      ? "hover:border-rose-400 hover:shadow-rose-500/15"
+      : "hover:border-purple-400 hover:shadow-purple-500/15";
 
   const bpmPillHover = isTrending
     ? "group-hover:bg-rose-600 group-hover:text-white"
@@ -196,12 +207,21 @@ export const TemplateCard: React.FC<TemplateCardProps> = ({
           }`}
         />
 
-        {/* Top-Left: BPM Pill */}
-        <div
-          className={`absolute top-1.5 left-1.5 sm:top-2.5 sm:left-2.5 inline-flex items-center gap-0.5 sm:gap-1 px-1.5 sm:px-2 py-0.5 rounded-full bg-white/95 backdrop-blur border border-white/50 text-[8px] sm:text-[10px] font-bold text-slate-800 shadow-sm ${bpmPillHover} transition-colors duration-200 z-20`}
-        >
-          <Music className={`w-2.5 h-2.5 sm:w-3 sm:h-3 ${bpmIconColor}`} />
-          {resolvedTpl.bpm}
+        {/* Top-Left: BPM Pill + Optional PRO Badge */}
+        <div className="absolute top-1.5 left-1.5 sm:top-2.5 sm:left-2.5 flex flex-col items-start gap-1 z-20">
+          <div
+            className={`inline-flex items-center gap-0.5 sm:gap-1 px-1.5 sm:px-2 py-0.5 rounded-full bg-white/95 backdrop-blur border border-white/50 text-[8px] sm:text-[10px] font-bold text-slate-800 shadow-sm ${bpmPillHover} transition-colors duration-200`}
+          >
+            <Music className={`w-2.5 h-2.5 sm:w-3 sm:h-3 ${bpmIconColor}`} />
+            {resolvedTpl.bpm}
+          </div>
+
+          {isPremium && (
+            <div className="inline-flex items-center gap-0.5 sm:gap-1 px-1.5 sm:px-2 py-0.5 rounded-full bg-gradient-to-r from-amber-400 via-yellow-400 to-amber-500 text-slate-950 text-[8px] sm:text-[9px] font-black tracking-wide uppercase shadow-md border border-amber-200/80">
+              <Crown className="w-2.5 h-2.5 sm:w-3 sm:h-3 fill-slate-950" />
+              PRO
+            </div>
+          )}
         </div>
 
         {/* Top-Right: Duration Badge + Hover Audio Mute/Unmute Toggle */}
@@ -269,8 +289,15 @@ export const TemplateCard: React.FC<TemplateCardProps> = ({
             </p>
           </div>
         </div>
-        <div className="w-full py-1.5 sm:py-2 rounded-lg sm:rounded-xl bg-gradient-to-r from-purple-600 via-indigo-600 to-violet-600 group-hover:from-purple-500 group-hover:to-indigo-500 text-white text-[10px] sm:text-xs font-bold shadow-sm text-center transition-colors">
-          Use Template
+        <div
+          className={`w-full py-1.5 sm:py-2 rounded-lg sm:rounded-xl text-[10px] sm:text-xs font-bold shadow-sm text-center transition-colors inline-flex items-center justify-center gap-1 ${
+            isPremium
+              ? "bg-gradient-to-r from-amber-500 via-orange-500 to-rose-500 group-hover:from-amber-400 group-hover:to-rose-500 text-white"
+              : "bg-gradient-to-r from-purple-600 via-indigo-600 to-violet-600 group-hover:from-purple-500 group-hover:to-indigo-500 text-white"
+          }`}
+        >
+          {isPremium && <Crown className="w-3 h-3" />}
+          {isPremium ? "Use Pro Template" : "Use Template"}
         </div>
       </div>
     </Link>

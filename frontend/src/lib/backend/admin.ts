@@ -78,6 +78,9 @@ export async function upsertTemplateSetting(params: {
   templateId: string;
   watermarkMode: WatermarkMode;
   isActive: boolean;
+  isPremium?: boolean;
+  category?: string | null;
+  displayOrder?: number | null;
 }): Promise<TemplateSetting> {
   const res = await apiFetch<{ setting: TemplateSetting }>(
     `/api/admin/templates/${encodeURIComponent(params.templateId)}`,
@@ -87,6 +90,13 @@ export async function upsertTemplateSetting(params: {
       body: {
         watermarkMode: params.watermarkMode,
         isActive: params.isActive,
+        ...(typeof params.isPremium === "boolean"
+          ? { isPremium: params.isPremium }
+          : {}),
+        ...(params.category !== undefined ? { category: params.category } : {}),
+        ...(params.displayOrder !== undefined
+          ? { displayOrder: params.displayOrder }
+          : {}),
       },
     },
   );

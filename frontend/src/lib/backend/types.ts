@@ -23,5 +23,15 @@ export interface TemplateSetting {
   template_id: string;
   watermark_mode: WatermarkMode;
   is_active: boolean;
+  is_premium?: boolean;
+  category?: string | null;
+  display_order?: number | null;
   updated_at: string;
+}
+
+export interface PublicTemplateSetting {
+  is_active: boolean;
+  is_premium: boolean;
+  category: string | null;
+  display_order: number | null;
 }

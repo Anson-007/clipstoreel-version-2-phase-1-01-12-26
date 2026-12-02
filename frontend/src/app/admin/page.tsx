@@ -28,7 +28,12 @@ import {
   ALL_TEMPLATES,
   FEATURED_TEMPLATES,
   TRENDING_TEMPLATES,
+  TemplateCategory,
 } from "../../data/templates";
+import {
+  ALL_TEMPLATE_CATEGORIES,
+  isValidTemplateCategory,
+} from "../../data/templateCatalog";
 import {
   AdminDashboardData,
   AdminTimeframe,
@@ -98,7 +103,7 @@ export default function AdminDashboardPage() {
   // Filters
   const [tplSearch, setTplSearch] = useState("");
   const [tplFilter, setTplFilter] = useState<
-    "all" | "trending" | "featured" | "hidden"
+    "all" | "trending" | "featured" | "pro" | "hidden"
   >("all");
   const [tplSort, setTplSort] = useState<
     "exports" | "opens" | "conversion" | "title"
@@ -168,13 +173,20 @@ export default function AdminDashboardPage() {
     }
   };
 
-  const handleUpdateTemplate = async (
-    templateId: string,
-    nextWatermarkMode: WatermarkMode,
-    nextIsActive: boolean,
-  ) => {
+  const handleUpdateTemplate = async (params: {
+    templateId: string;
+    watermarkMode: WatermarkMode;
+    isActive: boolean;
+    isPremium: boolean;
+    category: TemplateCategory;
+  }) => {
     if (!data) return;
+    const { templateId, watermarkMode, isActive, isPremium, category } = params;
     const prevSetting = data.templateSettings[templateId];
+    const defaultTpl = TEMPLATE_MAP.get(templateId);
+    const storedCategory =
+      defaultTpl && category === defaultTpl.category ? null : category;
+
     setSavingKey(`tpl_${templateId}`);
 
     setData((prev) => {
@@ -185,8 +197,11 @@ export default function AdminDashboardPage() {
           ...prev.templateSettings,
           [templateId]: {
             template_id: templateId,
-            watermark_mode: nextWatermarkMode,
-            is_active: nextIsActive,
+            watermark_mode: watermarkMode,
+            is_active: isActive,
+            is_premium: isPremium,
+            category: storedCategory,
+            display_order: prevSetting?.display_order ?? null,
             updated_at: new Date().toISOString(),
           },
         },
@@ -196,8 +211,10 @@ export default function AdminDashboardPage() {
     try {
       const saved = await upsertTemplateSetting({
         templateId,
-        watermarkMode: nextWatermarkMode,
-        isActive: nextIsActive,
+        watermarkMode,
+        isActive,
+        isPremium,
+        category: storedCategory,
       });
       setData((prev) =>
         prev
@@ -210,7 +227,7 @@ export default function AdminDashboardPage() {
             }
           : prev,
       );
-      showToast(`Updated ${TEMPLATE_MAP.get(templateId)?.title || templateId}`);
+      showToast(`Updated ${defaultTpl?.title || templateId}`);
     } catch (err: any) {
       setData((prev) => {
         if (!prev) return prev;
@@ -278,6 +295,7 @@ export default function AdminDashboardPage() {
         topTemplateTitle: "—",
         topTemplateExports: 0,
         hiddenCount: 0,
+        proCount: 0,
       };
     }
 
@@ -317,6 +335,13 @@ export default function AdminDashboardPage() {
       (t) => data.templateSettings[t.id]?.is_active === false,
     ).length;
 
+    const proCount = ALL_TEMPLATES.filter((t) => {
+      const setting = data.templateSettings[t.id];
+      return typeof setting?.is_premium === "boolean"
+        ? setting.is_premium
+        : Boolean(t.isPremium);
+    }).length;
+
     const conversionRate =
       totalOpens > 0 ? Math.round((totalExports / totalOpens) * 1000) / 10 : 0;
 
@@ -333,6 +358,7 @@ export default function AdminDashboardPage() {
       topTemplateTitle: topId ? TEMPLATE_MAP.get(topId)?.title || topId : "—",
       topTemplateExports: topExports,
       hiddenCount,
+      proCount,
     };
   }, [data, timeframe]);
 
@@ -350,6 +376,14 @@ export default function AdminDashboardPage() {
       const setting = data?.templateSettings[tpl.id];
       const watermarkMode: WatermarkMode = setting?.watermark_mode || "default";
       const isActive = setting?.is_active ?? true;
+      const isPremium =
+        typeof setting?.is_premium === "boolean"
+          ? setting.is_premium
+          : Boolean(tpl.isPremium);
+      const effectiveCategory: TemplateCategory =
+        setting?.category && isValidTemplateCategory(setting.category)
+          ? setting.category
+          : tpl.category;
       const isTrending = TRENDING_ID_SET.has(tpl.id);
       const effectiveWatermark =
         watermarkMode === "on"
@@ -365,6 +399,8 @@ export default function AdminDashboardPage() {
         stats,
         watermarkMode,
         isActive,
+        isPremium,
+        effectiveCategory,
         isTrending,
         effectiveWatermark,
         conversion,
@@ -372,12 +408,15 @@ export default function AdminDashboardPage() {
     }).filter((row) => {
       if (tplFilter === "trending" && !row.isTrending) return false;
       if (tplFilter === "featured" && row.isTrending) return false;
+      if (tplFilter === "pro" && !row.isPremium) return false;
       if (tplFilter === "hidden" && row.isActive) return false;
       if (!q) return true;
       return (
         row.tpl.title.toLowerCase().includes(q) ||
         row.tpl.id.toLowerCase().includes(q) ||
-        row.tpl.tag.toLowerCase().includes(q)
+        row.tpl.tag.toLowerCase().includes(q) ||
+        row.effectiveCategory.toLowerCase().includes(q) ||
+        (row.isPremium ? "pro premium" : "free basic").includes(q)
       );
     });
 
@@ -535,7 +574,7 @@ export default function AdminDashboardPage() {
                   Clips to Reel Admin
                 </h1>
                 <p className="hidden sm:block text-[10px] text-slate-500 font-medium">
-                  Analytics, Watermarks &amp; Template Visibility
+                  Analytics, Pro Tiers, Categories &amp; Watermarks
                 </p>
               </div>
             </div>
@@ -677,7 +716,7 @@ export default function AdminDashboardPage() {
               {kpis.conversionRate}%
             </p>
             <p className="mt-1 text-[11px] text-slate-500">
-              {kpis.totalUploads} uploads &bull; {kpis.hiddenCount} hidden
+              {kpis.proCount} Pro &bull; {kpis.hiddenCount} hidden
             </p>
           </div>
         </section>
@@ -744,7 +783,7 @@ export default function AdminDashboardPage() {
             }`}
           >
             <Layers className="w-3.5 h-3.5" />
-            Templates &amp; Watermarks ({ALL_TEMPLATES.length})
+            Templates &amp; Controls ({ALL_TEMPLATES.length})
           </button>
           <button
             type="button"
@@ -772,7 +811,7 @@ export default function AdminDashboardPage() {
           </button>
         </div>
 
-        {/* TAB 1: TEMPLATES & WATERMARKS */}
+        {/* TAB 1: TEMPLATES, TIERS, CATEGORIES & WATERMARKS */}
         {activeTab === "templates" && (
           <section className="space-y-4">
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
@@ -788,6 +827,7 @@ export default function AdminDashboardPage() {
                       id: "featured",
                       label: `Featured (${FEATURED_TEMPLATES.length})`,
                     },
+                    { id: "pro", label: `Pro (${kpis.proCount})` },
                     { id: "hidden", label: `Hidden (${kpis.hiddenCount})` },
                   ] as const
                 ).map((tab) => (
@@ -810,7 +850,7 @@ export default function AdminDashboardPage() {
                 <div className="relative flex-1 md:w-60">
                   <input
                     type="text"
-                    placeholder="Search template..."
+                    placeholder="Search template or category..."
                     value={tplSearch}
                     onChange={(e) => setTplSearch(e.target.value)}
                     className="w-full rounded-xl border border-slate-200 bg-white pl-8 pr-3 py-2 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-purple-500/20"
@@ -837,14 +877,13 @@ export default function AdminDashboardPage() {
                   <thead>
                     <tr className="border-b border-slate-100 bg-slate-50/80 text-[10px] font-bold uppercase tracking-wider text-slate-500">
                       <th className="py-3 px-4">Template</th>
+                      <th className="py-3 px-3">Category</th>
+                      <th className="py-3 px-3">Plan Tier</th>
                       <th className="py-3 px-3 text-right">Opens</th>
-                      <th className="py-3 px-3 text-right">Uploads</th>
                       <th className="py-3 px-3 text-right">Exports</th>
                       <th className="py-3 px-3 text-right">Conv %</th>
                       <th className="py-3 px-4">Watermark Rule</th>
-                      <th className="py-3 px-4 text-right">
-                        Listing Visibility
-                      </th>
+                      <th className="py-3 px-4 text-right">Visibility</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 text-xs">
@@ -854,6 +893,8 @@ export default function AdminDashboardPage() {
                         stats,
                         watermarkMode,
                         isActive,
+                        isPremium,
+                        effectiveCategory,
                         isTrending,
                         effectiveWatermark,
                         conversion,
@@ -867,7 +908,7 @@ export default function AdminDashboardPage() {
                             }`}
                           >
                             <td className="py-3 px-4">
-                              <div className="flex items-center gap-3 min-w-[200px]">
+                              <div className="flex items-center gap-3 min-w-[190px]">
                                 <img
                                   src={tpl.thumbnail}
                                   alt={tpl.title}
@@ -907,11 +948,62 @@ export default function AdminDashboardPage() {
                               </div>
                             </td>
 
+                            <td className="py-3 px-3">
+                              <select
+                                value={effectiveCategory}
+                                disabled={isBusy}
+                                onChange={(e) =>
+                                  handleUpdateTemplate({
+                                    templateId: tpl.id,
+                                    watermarkMode,
+                                    isActive,
+                                    isPremium,
+                                    category: e.target
+                                      .value as TemplateCategory,
+                                  })
+                                }
+                                className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[11px] font-bold text-slate-700 outline-none focus:ring-2 focus:ring-purple-500/20 cursor-pointer disabled:opacity-50"
+                              >
+                                {ALL_TEMPLATE_CATEGORIES.map((cat) => (
+                                  <option key={cat} value={cat}>
+                                    {cat}
+                                  </option>
+                                ))}
+                              </select>
+                            </td>
+
+                            <td className="py-3 px-3">
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() =>
+                                  handleUpdateTemplate({
+                                    templateId: tpl.id,
+                                    watermarkMode,
+                                    isActive,
+                                    isPremium: !isPremium,
+                                    category: effectiveCategory,
+                                  })
+                                }
+                                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap ${
+                                  isPremium
+                                    ? "bg-amber-50 text-amber-800 border-amber-300 hover:bg-amber-100"
+                                    : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+                                }`}
+                              >
+                                <Crown
+                                  className={`w-3 h-3 ${
+                                    isPremium
+                                      ? "text-amber-500 fill-amber-400"
+                                      : "text-slate-400"
+                                  }`}
+                                />
+                                {isPremium ? "PRO" : "Free"}
+                              </button>
+                            </td>
+
                             <td className="py-3 px-3 text-right font-mono font-semibold text-slate-700">
                               {stats.opens}
-                            </td>
-                            <td className="py-3 px-3 text-right font-mono font-semibold text-slate-700">
-                              {stats.uploads}
                             </td>
                             <td className="py-3 px-3 text-right font-mono font-black text-slate-950">
                               {stats.exports}
@@ -942,11 +1034,13 @@ export default function AdminDashboardPage() {
                                         type="button"
                                         disabled={isBusy}
                                         onClick={() =>
-                                          handleUpdateTemplate(
-                                            tpl.id,
-                                            opt.id,
+                                          handleUpdateTemplate({
+                                            templateId: tpl.id,
+                                            watermarkMode: opt.id,
                                             isActive,
-                                          )
+                                            isPremium,
+                                            category: effectiveCategory,
+                                          })
                                         }
                                         className={`px-2 py-1 rounded-md text-[10px] font-bold transition-all cursor-pointer disabled:opacity-50 ${
                                           selected
@@ -965,7 +1059,7 @@ export default function AdminDashboardPage() {
                                 </div>
                                 <span
                                   title="Effective status for regular users"
-                                  className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full ${
+                                  className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full whitespace-nowrap ${
                                     effectiveWatermark
                                       ? "bg-purple-50 text-purple-700"
                                       : "bg-emerald-50 text-emerald-700"
@@ -981,11 +1075,13 @@ export default function AdminDashboardPage() {
                                 type="button"
                                 disabled={isBusy}
                                 onClick={() =>
-                                  handleUpdateTemplate(
-                                    tpl.id,
+                                  handleUpdateTemplate({
+                                    templateId: tpl.id,
                                     watermarkMode,
-                                    !isActive,
-                                  )
+                                    isActive: !isActive,
+                                    isPremium,
+                                    category: effectiveCategory,
+                                  })
                                 }
                                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer disabled:opacity-50 ${
                                   isActive

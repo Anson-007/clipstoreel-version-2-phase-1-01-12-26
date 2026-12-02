@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -12,19 +12,21 @@ import {
   Clock,
 } from "lucide-react";
 import { FEATURED_TEMPLATES } from "../../data/templates";
+import { applyLiveTemplateSettings } from "../../data/templateCatalog";
 import { TemplateCard } from "../../components/TemplateCard";
 import { UserAccountMenu } from "../../components/UserAccountMenu";
-import { useHiddenTemplateIds } from "../../lib/backend/templateVisibility";
+import { useTemplateCatalogSettings } from "../../lib/backend/templateVisibility";
 
 const CATEGORIES = ["All", "Trends", "Velocity", "Beat Sync", "Cinematic"];
 
 export default function TemplatesGalleryPage() {
   const [selectedCategory, setSelectedCategory] = useState("All");
   const [searchQuery, setSearchQuery] = useState("");
-  const hiddenIds = useHiddenTemplateIds();
+  const { settings } = useTemplateCatalogSettings();
 
-  const visibleTemplates = FEATURED_TEMPLATES.filter(
-    (tpl) => !hiddenIds.has(tpl.id),
+  const visibleTemplates = useMemo(
+    () => applyLiveTemplateSettings(FEATURED_TEMPLATES, settings),
+    [settings],
   );
 
   const filteredTemplates = visibleTemplates.filter((tpl) => {
@@ -41,6 +43,7 @@ export default function TemplatesGalleryPage() {
       tpl.category,
       tpl.bpm,
       tpl.audioName,
+      tpl.isPremium ? "pro premium" : "free basic",
       ...(tpl.keywords ?? []),
     ]
       .join(" ")

@@ -2,10 +2,16 @@ export type TemplateMediaType = "photos" | "videos" | "mixed";
 
 export type TemplateCategory =
   | "Products"
-  | "Gym"
+  | "Harry Potter"
+  | "Avengers Doomsday"
   | "Christmas"
   | "New Year"
   | "Fan Edits"
+  | "Food"
+  | "Yoga"
+  | "Interior Designing"
+  | "Traveling"
+  | "Gym"
   | "Velocity"
   | "Beat Sync"
   | "Cinematic"
@@ -32,6 +38,7 @@ export interface TemplateItem {
   href: string;
   audioName: string;
   badgeColor: string;
+  isPremium?: boolean;
 }
 
 const buildDefaultPhotos = (id: string, count: number): string[] =>

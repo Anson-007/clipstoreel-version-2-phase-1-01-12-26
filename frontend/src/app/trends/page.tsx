@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -11,30 +11,22 @@ import {
   TrendingUp,
 } from "lucide-react";
 import { TRENDING_TEMPLATES } from "../../data/templates";
+import {
+  TRENDS_FILTER_CATEGORIES,
+  applyLiveTemplateSettings,
+} from "../../data/templateCatalog";
 import { TemplateCard } from "../../components/TemplateCard";
 import { UserAccountMenu } from "../../components/UserAccountMenu";
-import { useHiddenTemplateIds } from "../../lib/backend/templateVisibility";
-
-const CATEGORIES = [
-  "All",
-  "Trends",
-  "Products",
-  "Gym",
-  "Christmas",
-  "New Year",
-  "Fan Edits",
-  "Beat Sync",
-  "Velocity",
-  "Cinematic",
-];
+import { useTemplateCatalogSettings } from "../../lib/backend/templateVisibility";
 
 export default function TrendsGalleryPage() {
-  const [selectedCategory, setSelectedCategory] = useState("All");
+  const [selectedCategory, setSelectedCategory] = useState<string>("All");
   const [searchQuery, setSearchQuery] = useState("");
-  const hiddenIds = useHiddenTemplateIds();
+  const { settings } = useTemplateCatalogSettings();
 
-  const visibleTemplates = TRENDING_TEMPLATES.filter(
-    (tpl) => !hiddenIds.has(tpl.id),
+  const visibleTemplates = useMemo(
+    () => applyLiveTemplateSettings(TRENDING_TEMPLATES, settings),
+    [settings],
   );
 
   const filteredTemplates = visibleTemplates.filter((tpl) => {
@@ -51,6 +43,7 @@ export default function TrendsGalleryPage() {
       tpl.category,
       tpl.bpm,
       tpl.audioName,
+      tpl.isPremium ? "pro premium" : "free basic",
       ...(tpl.keywords ?? []),
     ]
       .join(" ")
@@ -125,7 +118,7 @@ export default function TrendsGalleryPage() {
 
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pb-6 border-b border-slate-200/60">
             <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0 no-scrollbar [&::-webkit-scrollbar]:hidden">
-              {CATEGORIES.map((cat) => (
+              {TRENDS_FILTER_CATEGORIES.map((cat) => (
                 <button
                   key={cat}
                   onClick={() => setSelectedCategory(cat)}
@@ -139,10 +132,10 @@ export default function TrendsGalleryPage() {
                 </button>
               ))}
             </div>
-            <div className="relative w-full sm:w-72">
+            <div className="relative w-full sm:w-72 flex-shrink-0">
               <input
                 type="text"
-                placeholder="Search trends, products, gym, BPM..."
+                placeholder="Search products, Christmas, food, BPM..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="w-full rounded-xl border border-slate-200 bg-white/80 backdrop-blur-md pl-9 pr-4 py-2 text-xs text-slate-800 placeholder-slate-400 shadow-sm focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:bg-white transition-all"
@@ -157,10 +150,14 @@ export default function TrendsGalleryPage() {
             <div className="text-center py-20 bg-white/60 backdrop-blur-md rounded-3xl border border-slate-200 p-8 shadow-sm">
               <Flame className="w-10 h-10 text-slate-300 mx-auto mb-3" />
               <h3 className="text-base font-bold text-slate-800">
-                No matching trends found
+                {selectedCategory !== "All" && !searchQuery.trim()
+                  ? `${selectedCategory} templates launching soon`
+                  : "No matching trends found"}
               </h3>
               <p className="text-xs text-slate-500 mt-1">
-                Try a different keyword or reset filters.
+                {selectedCategory !== "All" && !searchQuery.trim()
+                  ? "Fresh templates for this category are on the way. Explore all live templates meanwhile."
+                  : "Try a different keyword or reset filters."}
               </p>
               <button
                 onClick={() => {
@@ -169,7 +166,7 @@ export default function TrendsGalleryPage() {
                 }}
                 className="mt-4 px-4 py-2 rounded-xl bg-rose-50 border border-rose-100 text-rose-700 text-xs font-bold hover:bg-rose-100 transition-colors shadow-sm cursor-pointer"
               >
-                Reset Filters
+                Show All Templates
               </button>
             </div>
           ) : (

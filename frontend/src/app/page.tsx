@@ -22,14 +22,15 @@ import {
   TRENDING_TEMPLATES,
   TemplateItem,
 } from "../data/templates";
+import { applyLiveTemplateSettings } from "../data/templateCatalog";
 import { TemplateCard } from "../components/TemplateCard";
 import { UserAccountMenu } from "../components/UserAccountMenu";
-import { useHiddenTemplateIds } from "../lib/backend/templateVisibility";
+import { useTemplateCatalogSettings } from "../lib/backend/templateVisibility";
 
 export default function HomePage() {
   const router = useRouter();
   const [isNavigatingToStudio, setIsNavigatingToStudio] = useState(false);
-  const hiddenTemplateIds = useHiddenTemplateIds();
+  const { settings: templateSettings } = useTemplateCatalogSettings();
 
   const handleGoToStudio = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -37,12 +38,14 @@ export default function HomePage() {
     router.push("/studio");
   };
 
-  // Strictly separated slices for each section, filtered by Admin visibility
-  const visibleTrendingTemplates = TRENDING_TEMPLATES.filter(
-    (t) => !hiddenTemplateIds.has(t.id),
+  // Strictly separated slices for each section, synced with Admin visibility, Pro tier & order
+  const visibleTrendingTemplates = applyLiveTemplateSettings(
+    TRENDING_TEMPLATES,
+    templateSettings,
   );
-  const visibleFeaturedTemplates = FEATURED_TEMPLATES.filter(
-    (t) => !hiddenTemplateIds.has(t.id),
+  const visibleFeaturedTemplates = applyLiveTemplateSettings(
+    FEATURED_TEMPLATES,
+    templateSettings,
   );
   const trendingTemplates: TemplateItem[] = visibleTrendingTemplates.slice(
     0,
