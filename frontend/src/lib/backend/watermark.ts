@@ -1,20 +1,22 @@
 import { apiFetch } from "./apiClient";
 
 export type WatermarkReason =
-  | "user_pro"
-  | "user_vip"
-  | "template_on"
-  | "template_off"
-  | "global_default";
+  | "guest_preview"
+  | "admin"
+  | "clean_credits"
+  | "watermarked_bucket"
+  | "no_credits";
 
 export interface WatermarkResolution {
   showWatermark: boolean;
   reason: WatermarkReason;
+  planTier?: string;
+  cleanCredits?: number;
+  watermarkedCredits?: number;
 }
 
 /**
- * Resolves watermark status via the separated backend API.
- * User identity is verified server-side from the Supabase Bearer JWT.
+ * Resolves live watermark status from the user's clean_credits balance.
  */
 export async function resolveWatermarkStatus(
   templateId: string,
@@ -27,10 +29,10 @@ export async function resolveWatermarkStatus(
   } catch (err) {
     if (process.env.NODE_ENV === "development") {
       console.warn(
-        "[watermark] Failed to fetch settings from backend, defaulting to ON:",
+        "[watermark] Failed to fetch status from backend, defaulting to ON:",
         err,
       );
     }
-    return { showWatermark: true, reason: "global_default" };
+    return { showWatermark: true, reason: "watermarked_bucket" };
   }
 }

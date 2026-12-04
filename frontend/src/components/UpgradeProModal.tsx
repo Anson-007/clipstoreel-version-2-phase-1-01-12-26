@@ -23,12 +23,14 @@ export type UpgradeReason =
   | "pro_template"
   | "no_credits"
   | "pro_drafts"
+  | "remove_watermark"
   | "upgrade";
 
 interface UpgradeProModalProps {
   isOpen: boolean;
   onClose: () => void;
   reason?: UpgradeReason;
+  planId?: string;
   templateTitle?: string;
   onSuccess?: () => void;
 }
@@ -75,18 +77,23 @@ function loadRazorpayCheckoutScript(): Promise<boolean> {
 }
 
 const DEFAULT_PACK: ProPackInfo = {
+  id: "pro",
   name: "Pro Pack",
   amountPaise: 50000,
   amountInr: 500,
   currency: "INR",
+  cleanCreditsAdded: 10,
+  watermarkedCreditsReset: 3,
   creditsAdded: 13,
   draftSlots: 2,
+  unlocksProTemplates: true,
 };
 
 export const UpgradeProModal: React.FC<UpgradeProModalProps> = ({
   isOpen,
   onClose,
   reason = "upgrade",
+  planId = "pro",
   templateTitle,
   onSuccess,
 }) => {
@@ -98,18 +105,23 @@ export const UpgradeProModal: React.FC<UpgradeProModalProps> = ({
   );
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [successCredits, setSuccessCredits] = useState<number | null>(null);
+  const [successBalance, setSuccessBalance] = useState<{
+    clean: number;
+    watermarked: number;
+  } | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
     setErrorMsg(null);
-    setSuccessCredits(null);
+    setSuccessBalance(null);
 
     let active = true;
     fetchBillingPlan()
       .then((res) => {
         if (!active) return;
-        setPack(res.pack || DEFAULT_PACK);
+        const matched =
+          res.packs?.find((p) => p.id === planId) || res.pack || DEFAULT_PACK;
+        setPack(matched);
         setRazorpayConfigured(Boolean(res.razorpayConfigured));
       })
       .catch(() => {
@@ -119,12 +131,15 @@ export const UpgradeProModal: React.FC<UpgradeProModalProps> = ({
     return () => {
       active = false;
     };
-  }, [isOpen]);
+  }, [isOpen, planId]);
 
   if (!isOpen) return null;
 
-  const isAlreadyPro = profile?.plan_tier === "pro";
-  const currentCredits = Number(profile?.export_credits ?? 0);
+  const isAlreadyPaid = Boolean(
+    profile?.plan_tier && profile.plan_tier !== "basic",
+  );
+  const currentClean = Math.max(0, Number(profile?.clean_credits ?? 0));
+  const currentWm = Math.max(0, Number(profile?.watermarked_credits ?? 0));
 
   const heading =
     reason === "pro_template"
@@ -133,18 +148,22 @@ export const UpgradeProModal: React.FC<UpgradeProModalProps> = ({
         ? "You're Out of Export Credits"
         : reason === "pro_drafts"
           ? "Unlock Pro Cloud Drafts"
-          : isAlreadyPro
-            ? "Top Up +13 Pro Export Credits"
-            : "Upgrade to Clips to Reel Pro";
+          : reason === "remove_watermark"
+            ? "Remove Watermark & Go Clean"
+            : isAlreadyPaid
+              ? `Top Up +${pack.cleanCreditsAdded} Clean Exports`
+              : "Upgrade to Clips to Reel Pro";
 
   const subheading =
     reason === "pro_template"
-      ? "Your photos and preview are saved right here. Upgrade to the ₹500 Pro Pack to export this Pro template without any watermark."
+      ? "Your photos and preview are saved right here. Upgrade to unlock all Pro templates with 10 watermark-free exports + 3 bonus watermarked exports."
       : reason === "no_credits"
-        ? "Add +13 watermark-free HD/4K exports and unlock all Pro templates with a single one-time ₹500 pack."
+        ? `Get +${pack.cleanCreditsAdded} watermark-free exports plus ${pack.watermarkedCreditsReset} bonus watermarked exports with a single one-time ₹${pack.amountInr} pack.`
         : reason === "pro_drafts"
-          ? "Save up to 2 template projects to the cloud with all uploaded media, outro settings, and text edits so you can resume anytime."
-          : "One-time ₹500 pack — no recurring auto-debit. Credits add right on top of your existing balance.";
+          ? `Save up to ${pack.draftSlots} template projects to the cloud with all uploaded media, outro settings, and text edits so you can resume anytime.`
+          : reason === "remove_watermark"
+            ? `Add +${pack.cleanCreditsAdded} watermark-free HD/4K exports immediately — your uploaded media stays right here in the editor.`
+            : `One-time ₹${pack.amountInr} pack — no recurring auto-debit. Unused clean exports always stack.`;
 
   const handleCheckout = async () => {
     setErrorMsg(null);
@@ -156,7 +175,7 @@ export const UpgradeProModal: React.FC<UpgradeProModalProps> = ({
 
     setBusy(true);
     try {
-      const order = await createProOrder();
+      const order = await createProOrder(pack.id || planId);
       const loaded = await loadRazorpayCheckoutScript();
       const win = window as unknown as { Razorpay?: RazorpayConstructor };
 
@@ -174,7 +193,7 @@ export const UpgradeProModal: React.FC<UpgradeProModalProps> = ({
         currency: order.currency,
         order_id: order.orderId,
         name: "Clips to Reel",
-        description: `${pack.name} (+${order.creditsAdded} Watermark-Free Exports)`,
+        description: `${pack.name} (+${order.cleanCreditsAdded} Clean & ${order.watermarkedCreditsReset} Bonus WM Exports)`,
         prefill: {
           name: profile?.full_name || user.user_metadata?.full_name || "",
           email: profile?.email || user.email || "",
@@ -193,7 +212,10 @@ export const UpgradeProModal: React.FC<UpgradeProModalProps> = ({
               razorpay_signature: response.razorpay_signature,
             });
             await refreshProfile();
-            setSuccessCredits(verified.exportCredits);
+            setSuccessBalance({
+              clean: verified.cleanCredits,
+              watermarked: verified.watermarkedCredits,
+            });
             setBusy(false);
             if (onSuccess) {
               setTimeout(() => {
@@ -245,7 +267,7 @@ export const UpgradeProModal: React.FC<UpgradeProModalProps> = ({
 
           <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-400/20 border border-amber-400/40 text-amber-300 text-[10px] font-black uppercase tracking-wider mb-3">
             <Crown className="w-3 h-3 fill-amber-300" />
-            Pro Pack &bull; One-Time ₹{pack.amountInr}
+            {pack.name} &bull; One-Time ₹{pack.amountInr}
           </div>
 
           <h2 className="text-xl font-black tracking-tight leading-snug">
@@ -257,17 +279,21 @@ export const UpgradeProModal: React.FC<UpgradeProModalProps> = ({
         </div>
 
         <div className="p-6 space-y-5">
-          {successCredits !== null ? (
+          {successBalance !== null ? (
             <div className="text-center py-4 space-y-3">
               <div className="mx-auto h-14 w-14 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-600">
                 <CheckCircle2 className="w-7 h-7" />
               </div>
               <h3 className="text-lg font-black text-slate-950">
-                Pro Pack Activated!
+                {pack.name} Activated!
               </h3>
               <p className="text-xs text-slate-600">
-                Your account is now <strong>PRO</strong> with{" "}
-                <strong>{successCredits} watermark-free export credits</strong>.
+                Your balance is now{" "}
+                <strong>{successBalance.clean} watermark-free exports</strong> +{" "}
+                <strong>
+                  {successBalance.watermarked} bonus watermarked exports
+                </strong>
+                .
               </p>
               <button
                 type="button"
@@ -285,18 +311,17 @@ export const UpgradeProModal: React.FC<UpgradeProModalProps> = ({
                     Current Balance
                   </span>
                   <span className="font-black text-slate-900">
-                    {isAlreadyPro ? "PRO" : "Basic"} &bull; {currentCredits}{" "}
-                    {currentCredits === 1 ? "export" : "exports"} left
+                    {currentClean} Clean &bull; {currentWm} Watermarked
                   </span>
                 </div>
               )}
 
               <ul className="space-y-2.5 text-xs text-slate-700">
                 {[
-                  `+${pack.creditsAdded} export credits added immediately (stacks on your current balance)`,
-                  "100% watermark-free exports on every template (1080p, 2K & 4K)",
-                  "Full access to all Pro templates across all 10 categories",
-                  `Save up to ${pack.draftSlots} cloud drafts to resume editing anytime`,
+                  `+${pack.cleanCreditsAdded} Watermark-Free Exports (stacks on any unused clean credits)`,
+                  `+${pack.watermarkedCreditsReset} Bonus Watermarked Exports after clean credits run out`,
+                  "Unlock exporting on every Pro template across all 10 categories",
+                  `Save up to ${pack.draftSlots} private cloud drafts to resume editing anytime`,
                   "One-time payment via UPI, Cards, or NetBanking — no auto-renewal",
                 ].map((item) => (
                   <li key={item} className="flex items-start gap-2.5">
@@ -346,8 +371,8 @@ export const UpgradeProModal: React.FC<UpgradeProModalProps> = ({
                   ) : (
                     <>
                       <Crown className="w-4 h-4" />
-                      Pay ₹{pack.amountInr} &mdash; Get +{pack.creditsAdded} Pro
-                      Exports
+                      Pay ₹{pack.amountInr} &mdash; Get +
+                      {pack.cleanCreditsAdded} Clean Exports
                     </>
                   )}
                 </button>

@@ -4,69 +4,81 @@ import { optionalAuth } from "../middleware/auth";
 
 export const watermarkRouter = Router();
 
-type WatermarkMode = "default" | "on" | "off";
-
 watermarkRouter.get("/", optionalAuth, async (req, res) => {
-  const templateId = String(req.query.templateId || "").trim();
-  if (!templateId) {
-    res.status(400).json({ error: "templateId query parameter is required." });
+  const userId = req.user?.id ?? null;
+
+  // Guests get 2 free clean exports on signup, so preview stays clean until signed in
+  if (!userId) {
+    res.json({
+      showWatermark: false,
+      reason: "guest_preview",
+      planTier: "basic",
+      cleanCredits: 2,
+      watermarkedCredits: 3,
+    });
     return;
   }
 
-  const userId = req.user?.id ?? null;
-
   try {
-    const [profileRes, templateRes, appRes] = await Promise.all([
-      userId
-        ? supabaseAdmin
-            .from("profiles")
-            .select("watermark_free, plan_tier, role")
-            .eq("id", userId)
-            .maybeSingle()
-        : Promise.resolve({ data: null, error: null }),
-      supabaseAdmin
-        .from("template_settings")
-        .select("watermark_mode")
-        .eq("template_id", templateId)
-        .maybeSingle(),
-      supabaseAdmin
-        .from("app_settings")
-        .select("default_watermark")
-        .eq("id", 1)
-        .maybeSingle(),
-    ]);
+    const { data: profile, error } = await supabaseAdmin
+      .from("profiles")
+      .select("role, plan_tier, clean_credits, watermarked_credits")
+      .eq("id", userId)
+      .maybeSingle();
 
-    if (
-      profileRes.data?.plan_tier === "pro" ||
-      profileRes.data?.role === "admin"
-    ) {
-      res.json({ showWatermark: false, reason: "user_pro" });
+    if (error || !profile) {
+      res.json({
+        showWatermark: true,
+        reason: "watermarked_bucket",
+        planTier: "basic",
+        cleanCredits: 0,
+        watermarkedCredits: 0,
+      });
       return;
     }
 
-    if (profileRes.data?.watermark_free === true) {
-      res.json({ showWatermark: false, reason: "user_vip" });
+    const isAdmin = profile.role === "admin";
+    const planTier = String(profile.plan_tier || "basic");
+    const cleanCredits = Number(profile.clean_credits ?? 0);
+    const watermarkedCredits = Number(profile.watermarked_credits ?? 0);
+
+    if (isAdmin) {
+      res.json({
+        showWatermark: false,
+        reason: "admin",
+        planTier,
+        cleanCredits,
+        watermarkedCredits,
+      });
       return;
     }
 
-    const mode =
-      (templateRes.data?.watermark_mode as WatermarkMode) || "default";
-    if (mode === "on") {
-      res.json({ showWatermark: true, reason: "template_on" });
-      return;
-    }
-    if (mode === "off") {
-      res.json({ showWatermark: false, reason: "template_off" });
+    if (cleanCredits > 0) {
+      res.json({
+        showWatermark: false,
+        reason: "clean_credits",
+        planTier,
+        cleanCredits,
+        watermarkedCredits,
+      });
       return;
     }
 
-    const defaultEnabled = appRes.data?.default_watermark ?? true;
     res.json({
-      showWatermark: Boolean(defaultEnabled),
-      reason: "global_default",
+      showWatermark: true,
+      reason: watermarkedCredits > 0 ? "watermarked_bucket" : "no_credits",
+      planTier,
+      cleanCredits,
+      watermarkedCredits,
     });
   } catch (err) {
     console.warn("[watermark] Error resolving status:", err);
-    res.json({ showWatermark: true, reason: "global_default" });
+    res.json({
+      showWatermark: true,
+      reason: "watermarked_bucket",
+      planTier: "basic",
+      cleanCredits: 0,
+      watermarkedCredits: 0,
+    });
   }
 });

@@ -47,20 +47,33 @@ export default function PricingPage() {
 
   useEffect(() => {
     loadPlan();
-  }, [user?.id, profile?.export_credits]);
+  }, [
+    user?.id,
+    profile?.clean_credits,
+    profile?.watermarked_credits,
+    profile?.export_credits,
+  ]);
 
   const pack = planData?.pack || {
+    id: "pro",
     name: "Pro Pack",
     amountPaise: 50000,
     amountInr: 500,
     currency: "INR",
+    cleanCreditsAdded: 10,
+    watermarkedCreditsReset: 3,
     creditsAdded: 13,
     draftSlots: 2,
   };
 
-  const isPro = profile?.plan_tier === "pro";
   const isAdmin = profile?.role === "admin";
-  const credits = Number(profile?.export_credits ?? 5);
+  const planTier = String(profile?.plan_tier || "basic");
+  const isPaid = planTier !== "basic";
+  const cleanCredits = Math.max(0, Number(profile?.clean_credits ?? 2));
+  const watermarkedCredits = Math.max(
+    0,
+    Number(profile?.watermarked_credits ?? 3),
+  );
   const payments = planData?.payments || [];
 
   return (
@@ -69,6 +82,7 @@ export default function PricingPage() {
         isOpen={showUpgradeModal}
         onClose={() => setShowUpgradeModal(false)}
         reason="upgrade"
+        planId={pack.id || "pro"}
         onSuccess={() => {
           setShowUpgradeModal(false);
           loadPlan();
@@ -128,7 +142,7 @@ export default function PricingPage() {
           </p>
 
           {user && (
-            <div className="inline-flex items-center gap-3 mt-3 px-4 py-2 rounded-2xl bg-white border border-slate-200 shadow-sm text-xs">
+            <div className="inline-flex flex-wrap items-center justify-center gap-2.5 mt-3 px-4 py-2 rounded-2xl bg-white border border-slate-200 shadow-sm text-xs">
               <span className="font-semibold text-slate-500">
                 Your Account:
               </span>
@@ -137,22 +151,32 @@ export default function PricingPage() {
                   <Shield className="w-2.5 h-2.5 text-purple-600" />
                   Admin
                 </span>
-              ) : isPro ? (
+              ) : isPaid ? (
                 <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase bg-amber-100 text-amber-800 border border-amber-200">
                   <Crown className="w-2.5 h-2.5 fill-amber-500" />
-                  PRO
+                  {planTier.toUpperCase()}
                 </span>
               ) : (
                 <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase bg-slate-100 text-slate-700">
                   Basic
                 </span>
               )}
-              <span className="font-black text-slate-900 flex items-center gap-1">
-                <Zap className="w-3.5 h-3.5 text-amber-500" />
-                {isAdmin
-                  ? "Unlimited exports"
-                  : `${credits} ${credits === 1 ? "export" : "exports"} remaining`}
-              </span>
+
+              {isAdmin ? (
+                <span className="font-black text-slate-900 flex items-center gap-1">
+                  <Zap className="w-3.5 h-3.5 text-amber-500" />
+                  Unlimited exports
+                </span>
+              ) : (
+                <span className="font-black text-slate-900 flex items-center gap-1.5">
+                  <Zap className="w-3.5 h-3.5 text-amber-500" />
+                  <span className="text-emerald-700">{cleanCredits} Clean</span>
+                  <span className="text-slate-300">&bull;</span>
+                  <span className="text-amber-700">
+                    {watermarkedCredits} Watermarked
+                  </span>
+                </span>
+              )}
             </div>
           )}
         </section>
@@ -182,17 +206,17 @@ export default function PricingPage() {
                   </span>
                 </div>
                 <p className="mt-1.5 text-xs text-slate-600">
-                  Great for trying beat-synced reel templates and Custom Studio.
+                  Try beat-synced templates risk-free before upgrading.
                 </p>
               </div>
 
               <ul className="space-y-3 pt-2 text-xs text-slate-700">
                 {[
-                  "5 free template exports included on signup",
-                  "Access to all Free templates across every category",
-                  "Preview Pro templates with your own photos anytime",
-                  "Unlimited free Custom Studio (/studio) exports",
-                  "In-browser GPU rendering (1080p, 2K & 4K)",
+                  "2 Watermark-Free Exports included free on signup",
+                  "+3 Bonus Watermarked Exports (5 total free exports)",
+                  "Access to all Free templates + live preview on Pro templates",
+                  "Unlimited watermark-free exports in Custom Studio (/studio)",
+                  "Instant in-browser GPU rendering (1080p, 2K & 4K)",
                 ].map((feat) => (
                   <li key={feat} className="flex items-start gap-2.5">
                     <span className="mt-0.5 h-4 w-4 rounded-full bg-purple-100 border border-purple-200/80 text-purple-700 flex items-center justify-center flex-shrink-0">
@@ -232,7 +256,7 @@ export default function PricingPage() {
               <div className="flex items-center justify-between">
                 <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-gradient-to-r from-amber-400 to-amber-500 text-slate-950 text-xs font-black uppercase tracking-wide">
                   <Crown className="w-3.5 h-3.5 fill-slate-950" />
-                  Pro Pack
+                  {pack.name}
                 </span>
                 <span className="text-[11px] font-bold text-amber-300">
                   Most Popular
@@ -249,18 +273,18 @@ export default function PricingPage() {
                   </span>
                 </div>
                 <p className="mt-1.5 text-xs text-slate-300">
-                  Adds +{pack.creditsAdded} export credits directly on top of
-                  your current balance. Top up anytime.
+                  {pack.creditsAdded} total exports, all Pro templates, and
+                  cloud drafts — no subscription.
                 </p>
               </div>
 
               <ul className="space-y-3 pt-2 text-xs text-slate-200">
                 {[
-                  `+${pack.creditsAdded} export credits added immediately (stacks with existing credits)`,
-                  "100% watermark-free exports on all templates",
+                  `${pack.cleanCreditsAdded} Watermark-Free Exports (stacks on any unused clean credits)`,
+                  `+${pack.watermarkedCreditsReset} Bonus Watermarked Exports after clean credits run out (${pack.creditsAdded} total)`,
                   "Unlock exporting on every Pro template across all 10 categories",
-                  `Save up to ${pack.draftSlots} cloud drafts to resume editing later`,
-                  "One-time payment via UPI, Cards, or NetBanking — no auto-debit",
+                  `Save up to ${pack.draftSlots} private cloud drafts to resume editing anytime`,
+                  "One-time payment via UPI, Cards, or NetBanking — zero auto-debit",
                 ].map((feat) => (
                   <li key={feat} className="flex items-start gap-2.5">
                     <span className="mt-0.5 h-4 w-4 rounded-full bg-amber-400/20 border border-amber-400/40 text-amber-300 flex items-center justify-center flex-shrink-0">
@@ -279,8 +303,8 @@ export default function PricingPage() {
                 className="w-full py-3.5 rounded-xl bg-gradient-to-r from-amber-400 via-orange-500 to-rose-500 hover:from-amber-300 hover:to-rose-500 text-white text-xs font-black shadow-lg shadow-orange-500/25 transition-all flex items-center justify-center gap-2 cursor-pointer"
               >
                 <Crown className="w-4 h-4" />
-                {isPro
-                  ? `Top Up +${pack.creditsAdded} Credits (₹${pack.amountInr})`
+                {isPaid
+                  ? `Top Up +${pack.cleanCreditsAdded} Clean Exports (₹${pack.amountInr})`
                   : `Upgrade to Pro — ₹${pack.amountInr}`}
               </button>
               <p className="text-center text-[10px] text-slate-400 flex items-center justify-center gap-1">
@@ -322,8 +346,10 @@ export default function PricingPage() {
                         <td className="py-3 px-4 font-bold text-slate-900">
                           ₹{Math.round(pay.amount_paise / 100)}
                         </td>
-                        <td className="py-3 px-4 font-bold text-emerald-700">
-                          +{pay.credits_added}
+                        <td className="py-3 px-4 font-bold text-emerald-700 whitespace-nowrap">
+                          {typeof pay.clean_credits_added === "number"
+                            ? `+${pay.clean_credits_added} Clean / ${pay.watermarked_credits_reset ?? 3} WM`
+                            : `+${pay.credits_added}`}
                         </td>
                         <td className="py-3 px-4 text-right">
                           <span

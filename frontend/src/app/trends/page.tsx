@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { ArrowLeft, Search, Flame, ArrowRight, Clock } from "lucide-react";
 import { TRENDING_TEMPLATES } from "../../data/templates";
 import {
@@ -9,13 +10,17 @@ import {
   applyLiveTemplateSettings,
 } from "../../data/templateCatalog";
 import { BrandLogo } from "../../components/BrandLogo";
+import { StudioComingSoonModal } from "../../components/StudioComingSoonModal";
 import { TemplateCard } from "../../components/TemplateCard";
 import { UserAccountMenu } from "../../components/UserAccountMenu";
 import { useTemplateCatalogSettings } from "../../lib/backend/templateVisibility";
 
 export default function TrendsGalleryPage() {
+  const router = useRouter();
   const [selectedCategory, setSelectedCategory] = useState<string>("All");
   const [searchQuery, setSearchQuery] = useState("");
+  const [showStudioModal, setShowStudioModal] = useState(false);
+  const [isNavigatingToStudio, setIsNavigatingToStudio] = useState(false);
   const { settings } = useTemplateCatalogSettings();
 
   const visibleTemplates = useMemo(
@@ -49,6 +54,16 @@ export default function TrendsGalleryPage() {
 
   return (
     <div className="relative min-h-screen bg-[#FDFDFF] text-slate-800 font-sans selection:bg-rose-500/20 selection:text-rose-950 overflow-hidden">
+      <StudioComingSoonModal
+        isOpen={showStudioModal}
+        onClose={() => setShowStudioModal(false)}
+        onContinueToStudio={() => {
+          setIsNavigatingToStudio(true);
+          router.push("/studio");
+        }}
+        isNavigating={isNavigatingToStudio}
+      />
+
       <style>{`
         @keyframes float-slow { 0%, 100% { transform: translate(0, 0) scale(1); } 33% { transform: translate(30px, -50px) scale(1.05); } 66% { transform: translate(-20px, 20px) scale(0.95); } }
         .animate-float-1 { animation: float-slow 15s ease-in-out infinite; }
@@ -80,14 +95,15 @@ export default function TrendsGalleryPage() {
             </div>
             <div className="flex items-center gap-2.5">
               <UserAccountMenu />
-              <Link
-                href="/studio"
+              <button
+                type="button"
+                onClick={() => setShowStudioModal(true)}
                 className="inline-flex items-center gap-2 rounded-xl bg-slate-900 hover:bg-rose-600 text-white text-xs font-bold py-2.5 px-4 transition-all shadow-sm cursor-pointer"
               >
                 <span className="hidden sm:inline">Open Full Studio</span>
                 <span className="sm:hidden">Studio</span>
                 <ArrowRight className="w-3.5 h-3.5" />
-              </Link>
+              </button>
             </div>
           </div>
         </header>

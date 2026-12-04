@@ -4,8 +4,8 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { BrandLogo } from "../components/BrandLogo";
+import { StudioComingSoonModal } from "../components/StudioComingSoonModal";
 import {
-  Play,
   ArrowRight,
   Sparkles,
   Camera,
@@ -31,10 +31,15 @@ import { useTemplateCatalogSettings } from "../lib/backend/templateVisibility";
 export default function HomePage() {
   const router = useRouter();
   const [isNavigatingToStudio, setIsNavigatingToStudio] = useState(false);
+  const [showStudioModal, setShowStudioModal] = useState(false);
   const { settings: templateSettings } = useTemplateCatalogSettings();
 
   const handleGoToStudio = (e: React.MouseEvent) => {
     e.preventDefault();
+    setShowStudioModal(true);
+  };
+
+  const handleConfirmGoToStudio = () => {
     setIsNavigatingToStudio(true);
     router.push("/studio");
   };
@@ -59,6 +64,13 @@ export default function HomePage() {
 
   return (
     <div className="min-h-screen bg-[#FDFDFF] text-slate-800 font-sans selection:bg-purple-500/20 selection:text-purple-950">
+      <StudioComingSoonModal
+        isOpen={showStudioModal}
+        onClose={() => setShowStudioModal(false)}
+        onContinueToStudio={handleConfirmGoToStudio}
+        isNavigating={isNavigatingToStudio}
+      />
+
       {/* 1. TOP ANNOUNCEMENT LINE */}
       <div className="w-full bg-gradient-to-r from-purple-700 via-indigo-700 to-violet-700 text-white text-xs py-2 px-4 text-center font-medium shadow-sm flex items-center justify-center gap-2 flex-wrap">
         <span className="hidden sm:inline-flex bg-white/20 text-white font-bold px-2 py-0.5 rounded-full text-[10px] tracking-wide uppercase">

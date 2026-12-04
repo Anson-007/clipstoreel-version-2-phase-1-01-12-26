@@ -26,6 +26,7 @@ import {
   Minus,
 } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
+import { BrandLogo } from "../../components/BrandLogo";
 import { UserAccountMenu } from "../../components/UserAccountMenu";
 import {
   ALL_TEMPLATES,
@@ -42,12 +43,10 @@ import {
   AdminTimeframe,
   fetchAdminDashboardData,
   getSinceIso,
-  updateGlobalWatermark,
   updateUserPlan,
-  updateUserWatermarkFree,
   upsertTemplateSetting,
 } from "../../lib/backend/admin";
-import type { PlanTier, WatermarkMode } from "../../lib/backend/types";
+import type { PlanTier } from "../../lib/backend/types";
 
 const TRENDING_ID_SET = new Set(TRENDING_TEMPLATES.map((t) => t.id));
 const TEMPLATE_MAP = new Map(ALL_TEMPLATES.map((t) => [t.id, t]));
@@ -113,7 +112,9 @@ export default function AdminDashboardPage() {
     "exports" | "opens" | "conversion" | "title"
   >("exports");
   const [userSearch, setUserSearch] = useState("");
-  const [userSegment, setUserSegment] = useState<"all" | "pro" | "vip">("all");
+  const [userSegment, setUserSegment] = useState<"all" | "paid" | "basic">(
+    "all",
+  );
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -158,33 +159,14 @@ export default function AdminDashboardPage() {
   }, [isAdmin, loadDashboard]);
 
   // Actions
-  const handleToggleGlobalWatermark = async () => {
-    if (!data || savingKey) return;
-    const nextVal = !data.defaultWatermark;
-    setSavingKey("global_wm");
-    setData((prev) => (prev ? { ...prev, defaultWatermark: nextVal } : prev));
-    try {
-      await updateGlobalWatermark(nextVal);
-      showToast(`Global default watermark turned ${nextVal ? "ON" : "OFF"}`);
-    } catch (err: any) {
-      setData((prev) =>
-        prev ? { ...prev, defaultWatermark: !nextVal } : prev,
-      );
-      setErrorMsg(err?.message || "Failed to update global setting.");
-    } finally {
-      setSavingKey(null);
-    }
-  };
-
   const handleUpdateTemplate = async (params: {
     templateId: string;
-    watermarkMode: WatermarkMode;
     isActive: boolean;
     isPremium: boolean;
     category: TemplateCategory;
   }) => {
     if (!data) return;
-    const { templateId, watermarkMode, isActive, isPremium, category } = params;
+    const { templateId, isActive, isPremium, category } = params;
     const prevSetting = data.templateSettings[templateId];
     const defaultTpl = TEMPLATE_MAP.get(templateId);
     const storedCategory =
@@ -200,7 +182,6 @@ export default function AdminDashboardPage() {
           ...prev.templateSettings,
           [templateId]: {
             template_id: templateId,
-            watermark_mode: watermarkMode,
             is_active: isActive,
             is_premium: isPremium,
             category: storedCategory,
@@ -214,7 +195,6 @@ export default function AdminDashboardPage() {
     try {
       const saved = await upsertTemplateSetting({
         templateId,
-        watermarkMode,
         isActive,
         isPremium,
         category: storedCategory,
@@ -245,48 +225,12 @@ export default function AdminDashboardPage() {
     }
   };
 
-  const handleToggleUserVip = async (userId: string, nextVip: boolean) => {
-    if (!data) return;
-    setSavingKey(`user_${userId}`);
-    setData((prev) =>
-      prev
-        ? {
-            ...prev,
-            profiles: prev.profiles.map((p) =>
-              p.id === userId ? { ...p, watermark_free: nextVip } : p,
-            ),
-          }
-        : prev,
-    );
-    try {
-      await updateUserWatermarkFree(userId, nextVip);
-      showToast(
-        nextVip
-          ? "Granted Watermark-Free (VIP) access"
-          : "Removed Watermark-Free access",
-      );
-    } catch (err: any) {
-      setData((prev) =>
-        prev
-          ? {
-              ...prev,
-              profiles: prev.profiles.map((p) =>
-                p.id === userId ? { ...p, watermark_free: !nextVip } : p,
-              ),
-            }
-          : prev,
-      );
-      setErrorMsg(err?.message || "Failed to update user.");
-    } finally {
-      setSavingKey(null);
-    }
-  };
-
   const handleUpdateUserPlan = async (
     userId: string,
     updates: {
       planTier?: PlanTier;
-      exportCredits?: number;
+      cleanCredits?: number;
+      watermarkedCredits?: number;
       draftSlots?: number;
     },
     successMsg: string,
@@ -322,8 +266,8 @@ export default function AdminDashboardPage() {
       return {
         totalUsers: 0,
         newUsersInRange: 0,
-        proUsers: 0,
-        vipUsers: 0,
+        paidUsers: 0,
+        basicUsers: 0,
         totalOpens: 0,
         totalUploads: 0,
         totalExports: 0,
@@ -343,11 +287,11 @@ export default function AdminDashboardPage() {
     const sinceMs = sinceIso ? new Date(sinceIso).getTime() : 0;
 
     let newUsersInRange = 0;
-    let proUsers = 0;
-    let vipUsers = 0;
+    let paidUsers = 0;
+    let basicUsers = 0;
     for (const p of data.profiles) {
-      if (p.plan_tier === "pro") proUsers++;
-      if (p.watermark_free) vipUsers++;
+      if (p.plan_tier && p.plan_tier !== "basic") paidUsers++;
+      else basicUsers++;
       if (!sinceIso || new Date(p.created_at).getTime() >= sinceMs) {
         newUsersInRange++;
       }
@@ -399,8 +343,8 @@ export default function AdminDashboardPage() {
     return {
       totalUsers: data.profiles.length,
       newUsersInRange,
-      proUsers,
-      vipUsers,
+      paidUsers,
+      basicUsers,
       totalOpens,
       totalUploads,
       totalExports,
@@ -428,7 +372,6 @@ export default function AdminDashboardPage() {
         clean_exports: 0,
       };
       const setting = data?.templateSettings[tpl.id];
-      const watermarkMode: WatermarkMode = setting?.watermark_mode || "default";
       const isActive = setting?.is_active ?? true;
       const isPremium =
         typeof setting?.is_premium === "boolean"
@@ -439,24 +382,16 @@ export default function AdminDashboardPage() {
           ? setting.category
           : tpl.category;
       const isTrending = TRENDING_ID_SET.has(tpl.id);
-      const effectiveWatermark =
-        watermarkMode === "on"
-          ? true
-          : watermarkMode === "off"
-            ? false
-            : (data?.defaultWatermark ?? true);
       const conversion =
         stats.opens > 0 ? (stats.exports / stats.opens) * 100 : 0;
 
       return {
         tpl,
         stats,
-        watermarkMode,
         isActive,
         isPremium,
         effectiveCategory,
         isTrending,
-        effectiveWatermark,
         conversion,
       };
     }).filter((row) => {
@@ -496,8 +431,9 @@ export default function AdminDashboardPage() {
     if (!data) return [];
     const q = userSearch.trim().toLowerCase();
     return data.profiles.filter((p) => {
-      if (userSegment === "pro" && p.plan_tier !== "pro") return false;
-      if (userSegment === "vip" && !p.watermark_free) return false;
+      const isPaid = Boolean(p.plan_tier && p.plan_tier !== "basic");
+      if (userSegment === "paid" && !isPaid) return false;
+      if (userSegment === "basic" && isPaid) return false;
       if (!q) return true;
       return (
         p.email.toLowerCase().includes(q) ||
@@ -623,17 +559,14 @@ export default function AdminDashboardPage() {
               <ArrowLeft className="w-4 h-4" />
             </Link>
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="h-8 w-8 rounded-xl bg-gradient-to-tr from-purple-600 via-indigo-600 to-violet-500 flex items-center justify-center text-white shadow-md shadow-purple-500/20 flex-shrink-0">
-                <Shield className="w-4 h-4" />
-              </div>
-              <div className="min-w-0">
-                <h1 className="text-sm sm:text-base font-black tracking-tight text-slate-950 truncate">
-                  Clips to Reel Admin
-                </h1>
-                <p className="hidden sm:block text-[10px] text-slate-500 font-medium">
-                  Analytics, Pro Tiers, Credits &amp; Payments
-                </p>
-              </div>
+              <Link href="/" className="flex-shrink-0">
+                <BrandLogo size="sm" />
+              </Link>
+              <span className="hidden sm:inline-block h-5 w-px bg-slate-200" />
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-purple-100 text-purple-800 border border-purple-200 text-[10px] font-black uppercase">
+                <Shield className="w-3 h-3 text-purple-600" />
+                Admin
+              </span>
             </div>
           </div>
 
@@ -732,8 +665,7 @@ export default function AdminDashboardPage() {
               {kpis.totalUsers}
             </p>
             <p className="mt-1 text-[11px] text-slate-500">
-              +{kpis.newUsersInRange} in range &bull; {kpis.proUsers} Pro &bull;{" "}
-              {kpis.vipUsers} VIP
+              +{kpis.newUsersInRange} in range &bull; {kpis.paidUsers} Paid
             </p>
           </div>
 
@@ -746,8 +678,8 @@ export default function AdminDashboardPage() {
               {kpis.totalExports}
             </p>
             <p className="mt-1 text-[11px] text-slate-500">
-              {kpis.watermarkedExports} watermarked &bull; {kpis.cleanExports}{" "}
-              clean
+              {kpis.cleanExports} clean &bull; {kpis.watermarkedExports}{" "}
+              watermarked
             </p>
           </div>
 
@@ -777,57 +709,6 @@ export default function AdminDashboardPage() {
               conv.
             </p>
           </div>
-        </section>
-
-        {/* GLOBAL MASTER WATERMARK BANNER */}
-        <section className="rounded-2xl bg-slate-950 text-white p-4 sm:p-5 shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2">
-              <span
-                className={`inline-flex h-2 w-2 rounded-full ${
-                  data?.defaultWatermark ? "bg-emerald-400" : "bg-slate-500"
-                }`}
-              />
-              <h2 className="text-sm font-black tracking-tight">
-                Global Default Watermark:{" "}
-                <span
-                  className={
-                    data?.defaultWatermark
-                      ? "text-emerald-400"
-                      : "text-amber-300"
-                  }
-                >
-                  {data?.defaultWatermark ? "ON" : "OFF"}
-                </span>
-              </h2>
-            </div>
-            <p className="text-[11px] text-slate-400">
-              Priority:{" "}
-              <strong className="text-slate-200">1. Pro / VIP / Admin</strong>{" "}
-              (always clean) &rarr;{" "}
-              <strong className="text-slate-200">2. Template Override</strong>{" "}
-              (Force ON/OFF) &rarr;{" "}
-              <strong className="text-slate-200">3. This Global Switch</strong>.
-            </p>
-          </div>
-
-          <button
-            type="button"
-            onClick={handleToggleGlobalWatermark}
-            disabled={!data || savingKey === "global_wm"}
-            className={`inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer disabled:opacity-60 flex-shrink-0 ${
-              data?.defaultWatermark
-                ? "bg-white text-slate-950 hover:bg-slate-100"
-                : "bg-gradient-to-r from-purple-600 to-indigo-600 text-white hover:from-purple-500 hover:to-indigo-500"
-            }`}
-          >
-            {savingKey === "global_wm" ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : null}
-            {data?.defaultWatermark
-              ? "Turn Global Default OFF"
-              : "Turn Global Default ON"}
-          </button>
         </section>
 
         {/* TABS */}
@@ -882,7 +763,7 @@ export default function AdminDashboardPage() {
           </button>
         </div>
 
-        {/* TAB 1: TEMPLATES, TIERS, CATEGORIES & WATERMARKS */}
+        {/* TAB 1: TEMPLATES, TIERS & CATEGORIES */}
         {activeTab === "templates" && (
           <section className="space-y-4">
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
@@ -953,7 +834,6 @@ export default function AdminDashboardPage() {
                       <th className="py-3 px-3 text-right">Opens</th>
                       <th className="py-3 px-3 text-right">Exports</th>
                       <th className="py-3 px-3 text-right">Conv %</th>
-                      <th className="py-3 px-4">Watermark Rule</th>
                       <th className="py-3 px-4 text-right">Visibility</th>
                     </tr>
                   </thead>
@@ -962,12 +842,10 @@ export default function AdminDashboardPage() {
                       ({
                         tpl,
                         stats,
-                        watermarkMode,
                         isActive,
                         isPremium,
                         effectiveCategory,
                         isTrending,
-                        effectiveWatermark,
                         conversion,
                       }) => {
                         const isBusy = savingKey === `tpl_${tpl.id}`;
@@ -979,7 +857,7 @@ export default function AdminDashboardPage() {
                             }`}
                           >
                             <td className="py-3 px-4">
-                              <div className="flex items-center gap-3 min-w-[190px]">
+                              <div className="flex items-center gap-3 min-w-[200px]">
                                 <img
                                   src={tpl.thumbnail}
                                   alt={tpl.title}
@@ -1026,7 +904,6 @@ export default function AdminDashboardPage() {
                                 onChange={(e) =>
                                   handleUpdateTemplate({
                                     templateId: tpl.id,
-                                    watermarkMode,
                                     isActive,
                                     isPremium,
                                     category: e.target
@@ -1050,7 +927,6 @@ export default function AdminDashboardPage() {
                                 onClick={() =>
                                   handleUpdateTemplate({
                                     templateId: tpl.id,
-                                    watermarkMode,
                                     isActive,
                                     isPremium: !isPremium,
                                     category: effectiveCategory,
@@ -1085,62 +961,6 @@ export default function AdminDashboardPage() {
                                 : "—"}
                             </td>
 
-                            <td className="py-3 px-4">
-                              <div className="flex items-center gap-2">
-                                <div className="inline-flex rounded-lg bg-slate-100 p-0.5 border border-slate-200/70">
-                                  {(
-                                    [
-                                      { id: "default", label: "Default" },
-                                      { id: "on", label: "ON" },
-                                      { id: "off", label: "OFF" },
-                                    ] as {
-                                      id: WatermarkMode;
-                                      label: string;
-                                    }[]
-                                  ).map((opt) => {
-                                    const selected = watermarkMode === opt.id;
-                                    return (
-                                      <button
-                                        key={opt.id}
-                                        type="button"
-                                        disabled={isBusy}
-                                        onClick={() =>
-                                          handleUpdateTemplate({
-                                            templateId: tpl.id,
-                                            watermarkMode: opt.id,
-                                            isActive,
-                                            isPremium,
-                                            category: effectiveCategory,
-                                          })
-                                        }
-                                        className={`px-2 py-1 rounded-md text-[10px] font-bold transition-all cursor-pointer disabled:opacity-50 ${
-                                          selected
-                                            ? opt.id === "on"
-                                              ? "bg-purple-600 text-white shadow-sm"
-                                              : opt.id === "off"
-                                                ? "bg-emerald-600 text-white shadow-sm"
-                                                : "bg-white text-slate-900 shadow-sm"
-                                            : "text-slate-500 hover:text-slate-800"
-                                        }`}
-                                      >
-                                        {opt.label}
-                                      </button>
-                                    );
-                                  })}
-                                </div>
-                                <span
-                                  title="Effective status for Basic users"
-                                  className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full whitespace-nowrap ${
-                                    effectiveWatermark
-                                      ? "bg-purple-50 text-purple-700"
-                                      : "bg-emerald-50 text-emerald-700"
-                                  }`}
-                                >
-                                  {effectiveWatermark ? "WM On" : "Clean"}
-                                </span>
-                              </div>
-                            </td>
-
                             <td className="py-3 px-4 text-right">
                               <button
                                 type="button"
@@ -1148,7 +968,6 @@ export default function AdminDashboardPage() {
                                 onClick={() =>
                                   handleUpdateTemplate({
                                     templateId: tpl.id,
-                                    watermarkMode,
                                     isActive: !isActive,
                                     isPremium,
                                     category: effectiveCategory,
@@ -1184,7 +1003,7 @@ export default function AdminDashboardPage() {
           </section>
         )}
 
-        {/* TAB 2: USERS, PLANS & CREDITS */}
+        {/* TAB 2: USERS, PLANS & SPLIT CREDITS */}
         {activeTab === "users" && (
           <section className="space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -1203,8 +1022,8 @@ export default function AdminDashboardPage() {
                 {(
                   [
                     { id: "all", label: `All (${kpis.totalUsers})` },
-                    { id: "pro", label: `Pro (${kpis.proUsers})` },
-                    { id: "vip", label: `VIP (${kpis.vipUsers})` },
+                    { id: "paid", label: `Paid (${kpis.paidUsers})` },
+                    { id: "basic", label: `Basic (${kpis.basicUsers})` },
                   ] as const
                 ).map((seg) => (
                   <button
@@ -1230,19 +1049,18 @@ export default function AdminDashboardPage() {
                     <tr className="border-b border-slate-100 bg-slate-50/80 text-[10px] font-bold uppercase tracking-wider text-slate-500">
                       <th className="py-3 px-4">User</th>
                       <th className="py-3 px-3">Plan</th>
-                      <th className="py-3 px-3">Export Credits</th>
+                      <th className="py-3 px-3">Clean (No WM)</th>
+                      <th className="py-3 px-3">Watermarked</th>
+                      <th className="py-3 px-3">Quick Pack</th>
                       <th className="py-3 px-3 text-right">Exports</th>
-                      <th className="py-3 px-3">Last Active</th>
-                      <th className="py-3 px-4 text-right">
-                        Free VIP Override
-                      </th>
+                      <th className="py-3 px-4 text-right">Last Active</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 text-xs">
                     {filteredUsers.length === 0 ? (
                       <tr>
                         <td
-                          colSpan={6}
+                          colSpan={7}
                           className="py-10 text-center text-slate-400 font-medium"
                         >
                           No users match your filter.
@@ -1257,10 +1075,14 @@ export default function AdminDashboardPage() {
                           p.email?.[0] ||
                           "U"
                         ).toUpperCase();
-                        const isVipBusy = savingKey === `user_${p.id}`;
                         const isPlanBusy = savingKey === `plan_${p.id}`;
-                        const isPro = p.plan_tier === "pro";
-                        const credits = Number(p.export_credits ?? 5);
+                        const planTier = String(p.plan_tier || "basic");
+                        const isPaid = planTier !== "basic";
+                        const clean = Math.max(0, Number(p.clean_credits ?? 0));
+                        const wm = Math.max(
+                          0,
+                          Number(p.watermarked_credits ?? 0),
+                        );
 
                         return (
                           <tr
@@ -1308,28 +1130,28 @@ export default function AdminDashboardPage() {
                                   handleUpdateUserPlan(
                                     p.id,
                                     {
-                                      planTier: isPro ? "basic" : "pro",
-                                      draftSlots: isPro ? 0 : 2,
+                                      planTier: isPaid ? "basic" : "pro",
+                                      draftSlots: isPaid ? 0 : 2,
                                     },
-                                    isPro
+                                    isPaid
                                       ? "Switched user to Basic plan"
                                       : "Upgraded user to PRO plan",
                                   )
                                 }
                                 className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap ${
-                                  isPro
+                                  isPaid
                                     ? "bg-amber-50 text-amber-800 border-amber-300 hover:bg-amber-100"
                                     : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100"
                                 }`}
                               >
                                 <Crown
                                   className={`w-3 h-3 ${
-                                    isPro
+                                    isPaid
                                       ? "text-amber-500 fill-amber-400"
                                       : "text-slate-400"
                                   }`}
                                 />
-                                {isPro ? "PRO" : "Basic"}
+                                {isPaid ? planTier.toUpperCase() : "Basic"}
                               </button>
                             </td>
 
@@ -1337,57 +1159,121 @@ export default function AdminDashboardPage() {
                               <div className="flex items-center gap-1.5 whitespace-nowrap">
                                 <button
                                   type="button"
-                                  disabled={isPlanBusy || credits <= 0}
-                                  title="Subtract 1 credit"
+                                  disabled={isPlanBusy || clean <= 0}
+                                  title="Subtract 1 clean credit"
                                   onClick={() =>
                                     handleUpdateUserPlan(
                                       p.id,
-                                      {
-                                        exportCredits: Math.max(0, credits - 1),
-                                      },
-                                      `Set credits to ${Math.max(0, credits - 1)}`,
+                                      { cleanCredits: Math.max(0, clean - 1) },
+                                      `Set clean credits to ${Math.max(0, clean - 1)}`,
                                     )
                                   }
                                   className="h-6 w-6 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 flex items-center justify-center text-slate-600 cursor-pointer disabled:opacity-40"
                                 >
                                   <Minus className="w-3 h-3" />
                                 </button>
-                                <span className="min-w-[28px] text-center font-mono font-black text-slate-900">
-                                  {credits}
+                                <span className="min-w-[26px] text-center font-mono font-black text-emerald-700">
+                                  {clean}
                                 </span>
                                 <button
                                   type="button"
                                   disabled={isPlanBusy}
-                                  title="Add 1 credit"
+                                  title="Add 1 clean credit"
                                   onClick={() =>
                                     handleUpdateUserPlan(
                                       p.id,
-                                      { exportCredits: credits + 1 },
-                                      `Set credits to ${credits + 1}`,
+                                      { cleanCredits: clean + 1 },
+                                      `Set clean credits to ${clean + 1}`,
                                     )
                                   }
                                   className="h-6 w-6 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 flex items-center justify-center text-slate-600 cursor-pointer disabled:opacity-40"
                                 >
                                   <Plus className="w-3 h-3" />
                                 </button>
+                              </div>
+                            </td>
+
+                            <td className="py-3 px-3">
+                              <div className="flex items-center gap-1.5 whitespace-nowrap">
+                                <button
+                                  type="button"
+                                  disabled={isPlanBusy || wm <= 0}
+                                  title="Subtract 1 watermarked credit"
+                                  onClick={() =>
+                                    handleUpdateUserPlan(
+                                      p.id,
+                                      {
+                                        watermarkedCredits: Math.max(0, wm - 1),
+                                      },
+                                      `Set watermarked credits to ${Math.max(0, wm - 1)}`,
+                                    )
+                                  }
+                                  className="h-6 w-6 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 flex items-center justify-center text-slate-600 cursor-pointer disabled:opacity-40"
+                                >
+                                  <Minus className="w-3 h-3" />
+                                </button>
+                                <span className="min-w-[26px] text-center font-mono font-black text-amber-700">
+                                  {wm}
+                                </span>
                                 <button
                                   type="button"
                                   disabled={isPlanBusy}
-                                  title="Grant ₹500 Pro Pack (+13 credits & PRO tier)"
+                                  title="Add 1 watermarked credit"
+                                  onClick={() =>
+                                    handleUpdateUserPlan(
+                                      p.id,
+                                      { watermarkedCredits: wm + 1 },
+                                      `Set watermarked credits to ${wm + 1}`,
+                                    )
+                                  }
+                                  className="h-6 w-6 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 flex items-center justify-center text-slate-600 cursor-pointer disabled:opacity-40"
+                                >
+                                  <Plus className="w-3 h-3" />
+                                </button>
+                              </div>
+                            </td>
+
+                            <td className="py-3 px-3 whitespace-nowrap">
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={isPlanBusy}
+                                  title="Grant ₹500 Pro Pack (+10 Clean, reset WM to 3, 2 drafts)"
                                   onClick={() =>
                                     handleUpdateUserPlan(
                                       p.id,
                                       {
                                         planTier: "pro",
-                                        exportCredits: credits + 13,
+                                        cleanCredits: clean + 10,
+                                        watermarkedCredits: 3,
                                         draftSlots: 2,
                                       },
-                                      `Granted Pro Pack (+13 credits → ${credits + 13})`,
+                                      `Granted Pro Pack (${clean + 10} Clean / 3 WM)`,
                                     )
                                   }
-                                  className="ml-1 px-2 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 text-[10px] font-bold cursor-pointer disabled:opacity-40"
+                                  className="px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 text-[10px] font-bold cursor-pointer disabled:opacity-40"
                                 >
-                                  +13 Pro
+                                  +10 / 3 WM Pro
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isPlanBusy}
+                                  title="Reset to Basic (2 Clean, 3 WM, 0 drafts)"
+                                  onClick={() =>
+                                    handleUpdateUserPlan(
+                                      p.id,
+                                      {
+                                        planTier: "basic",
+                                        cleanCredits: 2,
+                                        watermarkedCredits: 3,
+                                        draftSlots: 0,
+                                      },
+                                      "Reset user to Basic (2 Clean / 3 WM)",
+                                    )
+                                  }
+                                  className="px-2 py-1 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-600 text-[10px] font-bold cursor-pointer disabled:opacity-40"
+                                >
+                                  Reset Basic
                                 </button>
                               </div>
                             </td>
@@ -1396,32 +1282,8 @@ export default function AdminDashboardPage() {
                               {expCount}
                             </td>
 
-                            <td className="py-3 px-3 text-[11px] text-slate-600 whitespace-nowrap">
+                            <td className="py-3 px-4 text-right text-[11px] text-slate-600 whitespace-nowrap">
                               {formatRelativeDate(p.last_seen_at)}
-                            </td>
-
-                            <td className="py-3 px-4 text-right">
-                              <button
-                                type="button"
-                                disabled={isVipBusy}
-                                onClick={() =>
-                                  handleToggleUserVip(p.id, !p.watermark_free)
-                                }
-                                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap ${
-                                  p.watermark_free
-                                    ? "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100"
-                                    : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
-                                }`}
-                              >
-                                <Crown
-                                  className={`w-3 h-3 ${
-                                    p.watermark_free
-                                      ? "text-emerald-600"
-                                      : "text-slate-400"
-                                  }`}
-                                />
-                                {p.watermark_free ? "VIP Active" : "Standard"}
-                              </button>
                             </td>
                           </tr>
                         );
@@ -1499,8 +1361,10 @@ export default function AdminDashboardPage() {
                           <td className="py-3 px-3 font-bold text-slate-900">
                             ₹{Math.round(pay.amount_paise / 100)}
                           </td>
-                          <td className="py-3 px-3 font-bold text-emerald-700">
-                            +{pay.credits_added}
+                          <td className="py-3 px-3 font-bold text-emerald-700 whitespace-nowrap">
+                            {typeof pay.clean_credits_added === "number"
+                              ? `+${pay.clean_credits_added} Clean / ${pay.watermarked_credits_reset ?? 3} WM`
+                              : `+${pay.credits_added}`}
                           </td>
                           <td className="py-3 px-4 text-right">
                             <span

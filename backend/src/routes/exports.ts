@@ -4,24 +4,17 @@ import { requireAuth } from "../middleware/auth";
 
 export const exportsRouter = Router();
 
-type WatermarkMode = "default" | "on" | "off";
-
 async function evaluateExportAccess(userId: string, templateId: string) {
-  const [profileRes, templateRes, appRes] = await Promise.all([
+  const [profileRes, templateRes] = await Promise.all([
     supabaseAdmin
       .from("profiles")
-      .select("role, plan_tier, export_credits, watermark_free")
+      .select("role, plan_tier, clean_credits, watermarked_credits")
       .eq("id", userId)
       .single(),
     supabaseAdmin
       .from("template_settings")
-      .select("is_premium, watermark_mode")
+      .select("is_premium")
       .eq("template_id", templateId)
-      .maybeSingle(),
-    supabaseAdmin
-      .from("app_settings")
-      .select("default_watermark")
-      .eq("id", 1)
       .maybeSingle(),
   ]);
 
@@ -31,27 +24,24 @@ async function evaluateExportAccess(userId: string, templateId: string) {
 
   const profile = profileRes.data;
   const isAdmin = profile.role === "admin";
-  const planTier: "basic" | "pro" =
-    profile.plan_tier === "pro" ? "pro" : "basic";
-  const remainingCredits = Number(profile.export_credits ?? 0);
+  const planTier = String(profile.plan_tier || "basic");
+  const hasPaidAccess = isAdmin || planTier !== "basic";
+  const cleanCredits = Math.max(0, Number(profile.clean_credits ?? 0));
+  const watermarkedCredits = Math.max(
+    0,
+    Number(profile.watermarked_credits ?? 0),
+  );
+  const totalCredits = cleanCredits + watermarkedCredits;
   const isPremiumTemplate = Boolean(templateRes.data?.is_premium);
-
-  // Resolve watermark rule: Pro / Admin / VIP are always clean
-  let showWatermark = true;
-  if (isAdmin || planTier === "pro" || profile.watermark_free === true) {
-    showWatermark = false;
-  } else {
-    const mode =
-      (templateRes.data?.watermark_mode as WatermarkMode) || "default";
-    if (mode === "on") showWatermark = true;
-    else if (mode === "off") showWatermark = false;
-    else showWatermark = Boolean(appRes.data?.default_watermark ?? true);
-  }
+  const showWatermark = !(isAdmin || cleanCredits > 0);
 
   return {
     isAdmin,
     planTier,
-    remainingCredits,
+    hasPaidAccess,
+    cleanCredits,
+    watermarkedCredits,
+    totalCredits,
     isPremiumTemplate,
     showWatermark,
   };
@@ -67,28 +57,28 @@ exportsRouter.post("/check", requireAuth, async (req, res) => {
   try {
     const access = await evaluateExportAccess(req.user!.id, templateId);
 
-    if (
-      !access.isAdmin &&
-      access.isPremiumTemplate &&
-      access.planTier !== "pro"
-    ) {
+    if (!access.hasPaidAccess && access.isPremiumTemplate) {
       res.status(403).json({
         allowed: false,
         code: "PRO_TEMPLATE_REQUIRED",
         error: "Upgrade to the ₹500 Pro Pack to export Pro templates.",
         planTier: access.planTier,
-        remainingCredits: access.remainingCredits,
+        cleanCredits: access.cleanCredits,
+        watermarkedCredits: access.watermarkedCredits,
+        remainingCredits: access.totalCredits,
       });
       return;
     }
 
-    if (!access.isAdmin && access.remainingCredits <= 0) {
+    if (!access.isAdmin && access.totalCredits <= 0) {
       res.status(403).json({
         allowed: false,
         code: "NO_CREDITS",
         error:
-          "You have 0 export credits left. Upgrade to the ₹500 Pro Pack for +13 watermark-free exports.",
+          "You have 0 export credits left. Upgrade to the ₹500 Pro Pack for 10 watermark-free exports + 3 bonus watermarked exports.",
         planTier: access.planTier,
+        cleanCredits: 0,
+        watermarkedCredits: 0,
         remainingCredits: 0,
       });
       return;
@@ -98,7 +88,9 @@ exportsRouter.post("/check", requireAuth, async (req, res) => {
       allowed: true,
       showWatermark: access.showWatermark,
       planTier: access.planTier,
-      remainingCredits: access.remainingCredits,
+      cleanCredits: access.cleanCredits,
+      watermarkedCredits: access.watermarkedCredits,
+      remainingCredits: access.totalCredits,
       isAdmin: access.isAdmin,
     });
   } catch (err) {
@@ -119,17 +111,15 @@ exportsRouter.post("/consume", requireAuth, async (req, res) => {
   try {
     const access = await evaluateExportAccess(req.user!.id, templateId);
 
-    if (
-      !access.isAdmin &&
-      access.isPremiumTemplate &&
-      access.planTier !== "pro"
-    ) {
+    if (!access.hasPaidAccess && access.isPremiumTemplate) {
       res.status(403).json({
         allowed: false,
         code: "PRO_TEMPLATE_REQUIRED",
         error: "Upgrade to the ₹500 Pro Pack to export Pro templates.",
         planTier: access.planTier,
-        remainingCredits: access.remainingCredits,
+        cleanCredits: access.cleanCredits,
+        watermarkedCredits: access.watermarkedCredits,
+        remainingCredits: access.totalCredits,
       });
       return;
     }
@@ -150,14 +140,19 @@ exportsRouter.post("/consume", requireAuth, async (req, res) => {
         code: "NO_CREDITS",
         error: "No export credits remaining.",
         planTier: row?.plan_tier || access.planTier,
-        remainingCredits: Number(row?.remaining_credits ?? 0),
+        cleanCredits: Number(row?.remaining_clean ?? 0),
+        watermarkedCredits: Number(row?.remaining_watermarked ?? 0),
+        remainingCredits: Number(row?.remaining_total ?? 0),
       });
       return;
     }
 
     res.json({
       allowed: true,
-      remainingCredits: Number(row.remaining_credits ?? 0),
+      hadWatermark: Boolean(row.had_watermark),
+      cleanCredits: Number(row.remaining_clean ?? 0),
+      watermarkedCredits: Number(row.remaining_watermarked ?? 0),
+      remainingCredits: Number(row.remaining_total ?? 0),
       planTier: row.plan_tier || access.planTier,
       isAdmin: access.isAdmin,
     });

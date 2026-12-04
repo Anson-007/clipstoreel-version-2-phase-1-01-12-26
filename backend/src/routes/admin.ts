@@ -48,7 +48,7 @@ adminRouter.get("/dashboard", async (req, res) => {
   let paymentsQuery = supabaseAdmin
     .from("payments")
     .select(
-      "id, user_id, razorpay_order_id, razorpay_payment_id, amount_paise, currency, credits_added, status, created_at, paid_at",
+      "id, user_id, plan_id, razorpay_order_id, razorpay_payment_id, amount_paise, currency, credits_added, clean_credits_added, watermarked_credits_reset, status, created_at, paid_at",
     )
     .order("created_at", { ascending: false })
     .limit(50);
@@ -59,7 +59,6 @@ adminRouter.get("/dashboard", async (req, res) => {
   }
 
   const [
-    appRes,
     tplSettingsRes,
     profilesRes,
     tplStatsRes,
@@ -67,11 +66,6 @@ adminRouter.get("/dashboard", async (req, res) => {
     recentRes,
     paymentsRes,
   ] = await Promise.all([
-    supabaseAdmin
-      .from("app_settings")
-      .select("default_watermark")
-      .eq("id", 1)
-      .maybeSingle(),
     supabaseAdmin.from("template_settings").select("*"),
     supabaseAdmin
       .from("profiles")
@@ -125,7 +119,6 @@ adminRouter.get("/dashboard", async (req, res) => {
   }
 
   res.json({
-    defaultWatermark: appRes.data?.default_watermark ?? true,
     templateSettings,
     profiles: profilesRes.data || [],
     templateStats,
@@ -135,47 +128,24 @@ adminRouter.get("/dashboard", async (req, res) => {
   });
 });
 
-adminRouter.patch("/settings/watermark", async (req, res) => {
-  const { defaultWatermark } = req.body || {};
-  if (typeof defaultWatermark !== "boolean") {
-    res.status(400).json({ error: "defaultWatermark boolean is required." });
-    return;
-  }
-
-  const { error } = await supabaseAdmin.from("app_settings").upsert(
-    {
-      id: 1,
-      default_watermark: defaultWatermark,
-      updated_at: new Date().toISOString(),
-    },
-    { onConflict: "id" },
-  );
-
-  if (error) {
-    res.status(500).json({ error: error.message });
-    return;
-  }
-
-  res.json({ ok: true });
-});
-
 adminRouter.put("/templates/:templateId", async (req, res) => {
   const templateId = req.params.templateId;
   const { watermarkMode, isActive, isPremium, category, displayOrder } =
     req.body || {};
 
-  if (!ALLOWED_MODES.has(watermarkMode) || typeof isActive !== "boolean") {
-    res
-      .status(400)
-      .json({
-        error: "Valid watermarkMode and isActive boolean are required.",
-      });
+  if (typeof isActive !== "boolean") {
+    res.status(400).json({ error: "isActive boolean is required." });
     return;
   }
 
+  const resolvedWatermarkMode =
+    typeof watermarkMode === "string" && ALLOWED_MODES.has(watermarkMode)
+      ? watermarkMode
+      : "default";
+
   const payload: Record<string, unknown> = {
     template_id: templateId,
-    watermark_mode: watermarkMode,
+    watermark_mode: resolvedWatermarkMode,
     is_active: isActive,
     updated_at: new Date().toISOString(),
   };
@@ -205,52 +175,67 @@ adminRouter.put("/templates/:templateId", async (req, res) => {
   res.json({ setting: data });
 });
 
-adminRouter.patch("/users/:userId/watermark-free", async (req, res) => {
-  const userId = req.params.userId;
-  const { watermarkFree } = req.body || {};
-
-  if (typeof watermarkFree !== "boolean") {
-    res.status(400).json({ error: "watermarkFree boolean is required." });
-    return;
-  }
-
-  const { error } = await supabaseAdmin
-    .from("profiles")
-    .update({ watermark_free: watermarkFree })
-    .eq("id", userId);
-
-  if (error) {
-    res.status(500).json({ error: error.message });
-    return;
-  }
-
-  res.json({ ok: true });
-});
-
 adminRouter.patch("/users/:userId/plan", async (req, res) => {
   const userId = req.params.userId;
-  const { planTier, exportCredits, draftSlots } = req.body || {};
+  const { planTier, cleanCredits, watermarkedCredits, draftSlots } =
+    req.body || {};
+
+  const { data: current, error: currentErr } = await supabaseAdmin
+    .from("profiles")
+    .select("clean_credits, watermarked_credits")
+    .eq("id", userId)
+    .single();
+
+  if (currentErr || !current) {
+    res.status(404).json({ error: "User profile not found." });
+    return;
+  }
 
   const updates: Record<string, unknown> = {};
+
   if (planTier !== undefined) {
-    if (planTier !== "basic" && planTier !== "pro") {
-      res.status(400).json({ error: "planTier must be 'basic' or 'pro'." });
+    const trimmed = String(planTier).trim().toLowerCase();
+    if (!trimmed) {
+      res.status(400).json({ error: "planTier must be a non-empty string." });
       return;
     }
-    updates.plan_tier = planTier;
+    updates.plan_tier = trimmed;
   }
-  if (exportCredits !== undefined) {
-    const parsed = Number(exportCredits);
+
+  let nextClean = Number(current.clean_credits ?? 0);
+  let nextWm = Number(current.watermarked_credits ?? 0);
+  let creditsTouched = false;
+
+  if (cleanCredits !== undefined) {
+    const parsed = Number(cleanCredits);
     if (!Number.isInteger(parsed) || parsed < 0 || parsed > 10000) {
-      res
-        .status(400)
-        .json({
-          error: "exportCredits must be an integer between 0 and 10000.",
-        });
+      res.status(400).json({
+        error: "cleanCredits must be an integer between 0 and 10000.",
+      });
       return;
     }
-    updates.export_credits = parsed;
+    nextClean = parsed;
+    updates.clean_credits = parsed;
+    creditsTouched = true;
   }
+
+  if (watermarkedCredits !== undefined) {
+    const parsed = Number(watermarkedCredits);
+    if (!Number.isInteger(parsed) || parsed < 0 || parsed > 10000) {
+      res.status(400).json({
+        error: "watermarkedCredits must be an integer between 0 and 10000.",
+      });
+      return;
+    }
+    nextWm = parsed;
+    updates.watermarked_credits = parsed;
+    creditsTouched = true;
+  }
+
+  if (creditsTouched) {
+    updates.export_credits = nextClean + nextWm;
+  }
+
   if (draftSlots !== undefined) {
     const parsed = Number(draftSlots);
     if (!Number.isInteger(parsed) || parsed < 0 || parsed > 100) {
@@ -263,9 +248,10 @@ adminRouter.patch("/users/:userId/plan", async (req, res) => {
   }
 
   if (Object.keys(updates).length === 0) {
-    res
-      .status(400)
-      .json({ error: "Provide planTier, exportCredits, or draftSlots." });
+    res.status(400).json({
+      error:
+        "Provide planTier, cleanCredits, watermarkedCredits, or draftSlots.",
+    });
     return;
   }
 

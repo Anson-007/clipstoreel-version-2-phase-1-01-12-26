@@ -14,7 +14,7 @@ interface DraftProfileAccess {
   canUseDrafts: boolean;
   maxSlots: number;
   isAdmin: boolean;
-  planTier: "basic" | "pro";
+  planTier: string;
 }
 
 async function getDraftAccess(userId: string): Promise<DraftProfileAccess> {
@@ -29,8 +29,8 @@ async function getDraftAccess(userId: string): Promise<DraftProfileAccess> {
   }
 
   const isAdmin = data.role === "admin";
-  const planTier: "basic" | "pro" = data.plan_tier === "pro" ? "pro" : "basic";
-  const canUseDrafts = isAdmin || planTier === "pro";
+  const planTier = String(data.plan_tier || "basic");
+  const canUseDrafts = isAdmin || planTier !== "basic";
   const maxSlots = canUseDrafts
     ? Math.max(Number(data.draft_slots ?? 0), 2)
     : 0;

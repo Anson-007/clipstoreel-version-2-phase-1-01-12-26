@@ -1,6 +1,7 @@
 import type { Request, Response, NextFunction } from "express";
 import type { User } from "@supabase/supabase-js";
 import { supabaseAdmin } from "../config/supabase";
+import { ensureUserProfile } from "../lib/ensureUserProfile";
 
 declare global {
   namespace Express {
@@ -29,6 +30,7 @@ export async function optionalAuth(
   try {
     const { data, error } = await supabaseAdmin.auth.getUser(token);
     if (!error && data?.user) {
+      await ensureUserProfile(data.user);
       req.user = data.user;
       req.accessToken = token;
     }
@@ -57,6 +59,7 @@ export async function requireAuth(
       return;
     }
 
+    await ensureUserProfile(data.user);
     req.user = data.user;
     req.accessToken = token;
     next();

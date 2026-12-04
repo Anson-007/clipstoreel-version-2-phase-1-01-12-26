@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import { Router, type Request } from "express";
 import { env } from "../config/env";
+import { getPlanPack, listPlanPacks } from "../config/plans";
 import { supabaseAdmin } from "../config/supabase";
 import { optionalAuth, requireAuth } from "../middleware/auth";
 
@@ -30,7 +31,7 @@ billingRouter.get("/plan", optionalAuth, async (req, res) => {
     const { data } = await supabaseAdmin
       .from("payments")
       .select(
-        "id, razorpay_order_id, razorpay_payment_id, amount_paise, currency, credits_added, status, created_at, paid_at",
+        "id, plan_id, razorpay_order_id, razorpay_payment_id, amount_paise, currency, credits_added, clean_credits_added, watermarked_credits_reset, status, created_at, paid_at",
       )
       .eq("user_id", req.user.id)
       .order("created_at", { ascending: false })
@@ -38,21 +39,17 @@ billingRouter.get("/plan", optionalAuth, async (req, res) => {
     payments = data || [];
   }
 
+  const proPack = getPlanPack("pro")!;
+
   res.json({
     razorpayConfigured: env.RAZORPAY_CONFIGURED,
-    pack: {
-      name: "Pro Pack",
-      amountPaise: env.PRO_PACK_AMOUNT_PAISE,
-      amountInr: Math.round(env.PRO_PACK_AMOUNT_PAISE / 100),
-      currency: "INR",
-      creditsAdded: env.PRO_PACK_CREDITS,
-      draftSlots: 2,
-    },
+    pack: proPack,
+    packs: listPlanPacks(),
     payments,
   });
 });
 
-// Create a Razorpay order server-side (₹500 = 50000 paise)
+// Create a Razorpay order server-side for the selected planId (defaults to "pro")
 billingRouter.post("/create-order", requireAuth, async (req, res) => {
   if (!env.RAZORPAY_CONFIGURED) {
     res.status(503).json({
@@ -63,8 +60,14 @@ billingRouter.post("/create-order", requireAuth, async (req, res) => {
     return;
   }
 
+  const pack = getPlanPack(req.body?.planId);
+  if (!pack) {
+    res.status(400).json({ error: "Invalid planId." });
+    return;
+  }
+
   const userId = req.user!.id;
-  const receipt = `ctr_${Date.now()}_${userId.slice(0, 8)}`;
+  const receipt = `ctr_${pack.id}_${Date.now()}_${userId.slice(0, 6)}`;
 
   try {
     const authHeader = Buffer.from(
@@ -78,12 +81,12 @@ billingRouter.post("/create-order", requireAuth, async (req, res) => {
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        amount: env.PRO_PACK_AMOUNT_PAISE,
-        currency: "INR",
+        amount: pack.amountPaise,
+        currency: pack.currency,
         receipt,
         notes: {
           user_id: userId,
-          pack: "pro_pack_13",
+          plan_id: pack.id,
         },
       }),
     });
@@ -106,10 +109,14 @@ billingRouter.post("/create-order", requireAuth, async (req, res) => {
 
     const { error: dbErr } = await supabaseAdmin.from("payments").insert({
       user_id: userId,
+      plan_id: pack.id,
       razorpay_order_id: orderData.id,
-      amount_paise: env.PRO_PACK_AMOUNT_PAISE,
-      currency: "INR",
-      credits_added: env.PRO_PACK_CREDITS,
+      amount_paise: pack.amountPaise,
+      currency: pack.currency,
+      credits_added: pack.creditsAdded,
+      clean_credits_added: pack.cleanCreditsAdded,
+      watermarked_credits_reset: pack.watermarkedCreditsReset,
+      draft_slots_granted: pack.draftSlots,
       status: "created",
     });
 
@@ -120,10 +127,13 @@ billingRouter.post("/create-order", requireAuth, async (req, res) => {
 
     res.json({
       orderId: orderData.id,
-      amount: orderData.amount ?? env.PRO_PACK_AMOUNT_PAISE,
-      currency: orderData.currency ?? "INR",
+      planId: pack.id,
+      amount: orderData.amount ?? pack.amountPaise,
+      currency: orderData.currency ?? pack.currency,
       keyId: env.RAZORPAY_KEY_ID,
-      creditsAdded: env.PRO_PACK_CREDITS,
+      cleanCreditsAdded: pack.cleanCreditsAdded,
+      watermarkedCreditsReset: pack.watermarkedCreditsReset,
+      creditsAdded: pack.creditsAdded,
     });
   } catch (err) {
     res.status(500).json({
@@ -152,7 +162,6 @@ billingRouter.post("/verify-payment", requireAuth, async (req, res) => {
     return;
   }
 
-  // Verify HMAC-SHA256 signature
   const expectedSig = crypto
     .createHmac("sha256", env.RAZORPAY_KEY_SECRET)
     .update(`${orderId}|${paymentId}`)
@@ -163,7 +172,6 @@ billingRouter.post("/verify-payment", requireAuth, async (req, res) => {
     return;
   }
 
-  // Ensure this order belongs to the signed-in user
   const { data: orderRow, error: lookupErr } = await supabaseAdmin
     .from("payments")
     .select("user_id")
@@ -197,12 +205,14 @@ billingRouter.post("/verify-payment", requireAuth, async (req, res) => {
     ok: true,
     alreadyProcessed: Boolean(row?.already_processed),
     planTier: row?.new_plan_tier || "pro",
+    cleanCredits: Number(row?.new_clean_credits ?? 0),
+    watermarkedCredits: Number(row?.new_watermarked_credits ?? 0),
     exportCredits: Number(row?.new_export_credits ?? 0),
     draftSlots: Number(row?.new_draft_slots ?? 2),
   });
 });
 
-// Backup Razorpay webhook (handles payment.captured / order.paid if user closes tab)
+// Backup Razorpay webhook
 billingRouter.post("/webhook", async (req: RawBodyRequest, res) => {
   if (!env.RAZORPAY_WEBHOOK_SECRET) {
     res.status(503).json({ error: "Webhook secret not configured." });

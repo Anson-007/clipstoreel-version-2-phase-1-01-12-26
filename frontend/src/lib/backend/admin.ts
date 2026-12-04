@@ -4,7 +4,6 @@ import type {
   PlanTier,
   TemplateSetting,
   UserProfile,
-  WatermarkMode,
 } from "./types";
 
 export type AdminTimeframe = "today" | "7d" | "30d" | "all";
@@ -34,7 +33,6 @@ export interface RecentExportRow {
 }
 
 export interface AdminDashboardData {
-  defaultWatermark: boolean;
   templateSettings: Record<string, TemplateSetting>;
   profiles: UserProfile[];
   templateStats: Record<string, TemplateStatsRow>;
@@ -71,19 +69,8 @@ export async function fetchAdminDashboardData(
   );
 }
 
-export async function updateGlobalWatermark(
-  defaultWatermark: boolean,
-): Promise<void> {
-  await apiFetch<{ ok: boolean }>("/api/admin/settings/watermark", {
-    method: "PATCH",
-    requireAuth: true,
-    body: { defaultWatermark },
-  });
-}
-
 export async function upsertTemplateSetting(params: {
   templateId: string;
-  watermarkMode: WatermarkMode;
   isActive: boolean;
   isPremium?: boolean;
   category?: string | null;
@@ -95,7 +82,6 @@ export async function upsertTemplateSetting(params: {
       method: "PUT",
       requireAuth: true,
       body: {
-        watermarkMode: params.watermarkMode,
         isActive: params.isActive,
         ...(typeof params.isPremium === "boolean"
           ? { isPremium: params.isPremium }
@@ -110,25 +96,12 @@ export async function upsertTemplateSetting(params: {
   return res.setting;
 }
 
-export async function updateUserWatermarkFree(
-  userId: string,
-  watermarkFree: boolean,
-): Promise<void> {
-  await apiFetch<{ ok: boolean }>(
-    `/api/admin/users/${encodeURIComponent(userId)}/watermark-free`,
-    {
-      method: "PATCH",
-      requireAuth: true,
-      body: { watermarkFree },
-    },
-  );
-}
-
 export async function updateUserPlan(
   userId: string,
   params: {
     planTier?: PlanTier;
-    exportCredits?: number;
+    cleanCredits?: number;
+    watermarkedCredits?: number;
     draftSlots?: number;
   },
 ): Promise<UserProfile> {
