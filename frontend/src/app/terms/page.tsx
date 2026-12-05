@@ -1,12 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowLeft, Play, FileText, Mail, MapPin } from "lucide-react";
+import { ArrowLeft, Play, FileText, Mail, Phone, MapPin } from "lucide-react";
 import { UserAccountMenu } from "../../components/UserAccountMenu";
 
 export const metadata: Metadata = {
   title: "Terms of Service",
   description:
-    "Terms of Service, audio copyright guidelines, and user media responsibilities for Clips to Reel by IntelEra AI.",
+    "Terms of Service, audio copyright guidelines, billing terms, and user media responsibilities for Clips to Reel by IntelEra AI.",
 };
 
 export default function TermsOfServicePage() {
@@ -47,7 +47,7 @@ export default function TermsOfServicePage() {
             Terms of Service
           </h1>
           <p className="text-xs text-slate-500">
-            Effective Date: November 26, 2026 &bull; Operated by{" "}
+            Effective Date: December 5, 2026 &bull; Operated by{" "}
             <strong className="text-slate-700">IntelEra AI</strong>
           </p>
         </div>
@@ -61,12 +61,19 @@ export default function TermsOfServicePage() {
               By accessing or using{" "}
               <strong className="text-slate-800">Clips to Reel</strong>{" "}
               (clipstoreel.com), operated by IntelEra AI, you agree to these
-              Terms of Service and our{" "}
+              Terms of Service, our{" "}
               <Link
                 href="/privacy"
                 className="text-purple-600 font-semibold hover:underline"
               >
                 Privacy Policy
+              </Link>
+              , and our{" "}
+              <Link
+                href="/refund-policy"
+                className="text-purple-600 font-semibold hover:underline"
+              >
+                Refund &amp; Cancellation Policy
               </Link>
               . If you do not agree, please discontinue use of the platform.
             </p>
@@ -105,13 +112,22 @@ export default function TermsOfServicePage() {
 
           <section className="space-y-2">
             <h2 className="text-base font-black text-slate-950">
-              4. Watermarks &amp; Platform Features
+              4. Credits, Pro Packs &amp; Watermarks
             </h2>
             <p>
-              Free exports may include a{" "}
+              Free accounts include starter exports and may include a{" "}
               <strong className="text-slate-800">clipstoreel</strong> watermark
-              depending on template and account settings. We reserve the right
-              to add, update, or remove templates, watermark policies, and
+              once watermark-free credits are exhausted. Paid Pro Packs are
+              one-time purchases processed securely via Razorpay with zero
+              recurring auto-debit. Refunds and failed-payment resolutions are
+              governed by our{" "}
+              <Link
+                href="/refund-policy"
+                className="text-purple-600 font-semibold hover:underline"
+              >
+                Refund &amp; Cancellation Policy
+              </Link>
+              . We reserve the right to update templates, credit packs, and
               platform features at any time.
             </p>
           </section>
@@ -142,6 +158,15 @@ export default function TermsOfServicePage() {
                   info@inteleraai.com
                 </a>
               </p>
+              <p className="flex items-center gap-2">
+                <Phone className="w-3.5 h-3.5 text-purple-600 flex-shrink-0" />
+                <a
+                  href="tel:+919014068181"
+                  className="font-semibold hover:text-purple-600"
+                >
+                  +91 9014068181
+                </a>
+              </p>
               <p className="flex items-start gap-2">
                 <MapPin className="w-3.5 h-3.5 text-purple-600 flex-shrink-0 mt-0.5" />
                 <span>
@@ -161,7 +186,7 @@ export default function TermsOfServicePage() {
             &copy; {new Date().getFullYear()} Clips to Reel by IntelEra AI. All
             rights reserved.
           </p>
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-4 flex-wrap justify-center">
             <Link
               href="/privacy"
               className="hover:text-purple-600 transition-colors"
@@ -170,6 +195,12 @@ export default function TermsOfServicePage() {
             </Link>
             <Link href="/terms" className="text-slate-700 font-semibold">
               Terms of Service
+            </Link>
+            <Link
+              href="/refund-policy"
+              className="hover:text-purple-600 transition-colors"
+            >
+              Refund Policy
             </Link>
           </div>
         </div>

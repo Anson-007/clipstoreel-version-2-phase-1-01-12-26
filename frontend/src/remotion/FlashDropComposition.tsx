@@ -167,18 +167,34 @@ const MediaFill: React.FC<{
   const safeSrc = getSafeMediaSrc(rawUrl);
   if (!safeSrc) return null;
 
-  const baseStyle: React.CSSProperties = {
-    width: "100%",
-    height: "100%",
-    objectFit: "cover",
-    ...style,
-  };
-
   if (isVideo) {
-    return <Video src={safeSrc} muted style={baseStyle} />;
+    const { objectFit: _ignoredObjectFit, ...videoStyle } = style || {};
+    return (
+      <Video
+        src={safeSrc}
+        muted
+        objectFit="cover"
+        style={{
+          width: "100%",
+          height: "100%",
+          ...videoStyle,
+        }}
+      />
+    );
   }
 
-  return <img src={safeSrc} alt={alt} style={baseStyle} />;
+  return (
+    <img
+      src={safeSrc}
+      alt={alt}
+      style={{
+        width: "100%",
+        height: "100%",
+        objectFit: "cover",
+        ...style,
+      }}
+    />
+  );
 };
 
 const MontageCutSlide: React.FC<{

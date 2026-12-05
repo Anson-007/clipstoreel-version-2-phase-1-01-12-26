@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { motion } from "framer-motion";
 import {
   ArrowLeft,
   ArrowRight,
@@ -19,6 +20,7 @@ import { useAuth } from "../../context/AuthContext";
 import { BrandLogo } from "../../components/BrandLogo";
 import { UserAccountMenu } from "../../components/UserAccountMenu";
 import { UpgradeProModal } from "../../components/UpgradeProModal";
+import { MobileBottomNav } from "../../components/MobileNavigation";
 import { getTemplateConfig } from "../../data/templates";
 import {
   deleteDraft,
@@ -36,6 +38,45 @@ function formatUpdatedAt(iso: string): string {
     hour: "2-digit",
     minute: "2-digit",
   });
+}
+
+function DraftsLoadingSkeleton() {
+  return (
+    <div className="space-y-8 animate-pulse">
+      {/* Header Skeleton */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-slate-200/80 pb-6">
+        <div className="space-y-2.5">
+          <div className="h-6 w-32 rounded-full bg-slate-200/80" />
+          <div className="h-8 w-56 rounded-xl bg-slate-200/80" />
+          <div className="h-4 w-72 sm:w-96 rounded-lg bg-slate-100" />
+        </div>
+        <div className="h-10 w-40 rounded-2xl bg-slate-200/70" />
+      </div>
+
+      {/* 2-Column Draft Card Skeletons */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+        {[0, 1].map((idx) => (
+          <div
+            key={idx}
+            className="rounded-3xl bg-white border border-slate-200/80 overflow-hidden flex flex-col sm:flex-row shadow-xs"
+          >
+            <div className="w-full sm:w-40 aspect-[16/10] sm:aspect-[9/14] bg-slate-200/80 flex-shrink-0" />
+            <div className="flex-1 p-5 flex flex-col justify-between gap-5">
+              <div className="space-y-2.5">
+                <div className="h-5 w-2/3 rounded-lg bg-slate-200/80" />
+                <div className="h-3.5 w-4/5 rounded-md bg-slate-100" />
+                <div className="h-3.5 w-1/2 rounded-md bg-slate-100" />
+              </div>
+              <div className="flex items-center gap-2 pt-2">
+                <div className="h-10 flex-1 rounded-xl bg-slate-200/80" />
+                <div className="h-10 w-10 rounded-xl bg-slate-100" />
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
 }
 
 export default function DraftsPage() {
@@ -104,7 +145,7 @@ export default function DraftsPage() {
     : 0;
 
   return (
-    <div className="min-h-screen bg-[#FDFDFF] text-slate-800 font-sans selection:bg-purple-500/20 selection:text-purple-950">
+    <div className="min-h-screen bg-[#FDFDFF] text-slate-800 font-sans selection:bg-purple-500/20 selection:text-purple-950 pb-20 md:pb-0">
       <UpgradeProModal
         isOpen={showUpgradeModal}
         onClose={() => setShowUpgradeModal(false)}
@@ -149,14 +190,13 @@ export default function DraftsPage() {
 
       <main className="max-w-5xl mx-auto px-4 sm:px-6 py-10 space-y-8">
         {authLoading || (user && fetching && !data) ? (
-          <div className="py-24 flex flex-col items-center justify-center gap-3">
-            <Loader2 className="w-7 h-7 text-purple-600 animate-spin" />
-            <p className="text-xs font-semibold text-slate-500">
-              Loading your cloud drafts...
-            </p>
-          </div>
+          <DraftsLoadingSkeleton />
         ) : !user ? (
-          <div className="max-w-md mx-auto rounded-3xl bg-white border border-slate-200 shadow-lg p-8 text-center space-y-5">
+          <motion.div
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="max-w-md mx-auto rounded-3xl bg-white border border-slate-200 shadow-lg p-8 text-center space-y-5"
+          >
             <div className="mx-auto h-14 w-14 rounded-2xl bg-indigo-50 border border-indigo-200 text-indigo-600 flex items-center justify-center">
               <FolderOpen className="w-7 h-7" />
             </div>
@@ -176,9 +216,13 @@ export default function DraftsPage() {
             >
               Continue with Google
             </button>
-          </div>
+          </motion.div>
         ) : data && !data.canUseDrafts ? (
-          <div className="max-w-xl mx-auto rounded-3xl bg-slate-950 text-white border-2 border-amber-400/70 p-8 shadow-2xl text-center space-y-5 relative overflow-hidden">
+          <motion.div
+            initial={{ opacity: 0, y: 14 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="max-w-xl mx-auto rounded-3xl bg-slate-950 text-white border-2 border-amber-400/70 p-8 shadow-2xl text-center space-y-5 relative overflow-hidden"
+          >
             <div className="absolute -top-24 -right-24 w-64 h-64 bg-amber-500/20 rounded-full blur-[90px] pointer-events-none" />
             <div className="relative z-10 space-y-4">
               <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-400/20 border border-amber-400/40 text-amber-300 text-xs font-black uppercase">
@@ -190,8 +234,8 @@ export default function DraftsPage() {
               </h1>
               <p className="text-xs sm:text-sm text-slate-300 leading-relaxed max-w-md mx-auto">
                 Upgrade to the one-time <strong>₹500 Pro Pack</strong> to unlock
-                2 private cloud draft slots—plus +13 watermark-free exports and
-                all Pro templates.
+                2 private cloud draft slots—plus 10 watermark-free exports, 3
+                bonus watermarked exports, and all Pro templates.
               </p>
               <div className="pt-2 flex flex-col sm:flex-row items-center justify-center gap-3">
                 <button
@@ -210,7 +254,7 @@ export default function DraftsPage() {
                 </Link>
               </div>
             </div>
-          </div>
+          </motion.div>
         ) : (
           <>
             <section className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-slate-200/80 pb-6">
@@ -264,15 +308,18 @@ export default function DraftsPage() {
             )}
 
             <section className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              {(data?.drafts || []).map((draft) => {
+              {(data?.drafts || []).map((draft, idx) => {
                 const tpl = getTemplateConfig(draft.template_id);
                 const fallbackThumb = tpl?.thumbnail || "/a1.png";
                 const previewImg = draft.thumbnail_url || fallbackThumb;
                 const isDel = deletingId === draft.id;
 
                 return (
-                  <div
+                  <motion.div
                     key={draft.id}
+                    initial={{ opacity: 0, y: 14 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.28, delay: idx * 0.06 }}
                     className="group rounded-3xl bg-white border border-slate-200 shadow-sm hover:shadow-xl hover:border-indigo-300 transition-all overflow-hidden flex flex-col sm:flex-row"
                   >
                     <div className="relative w-full sm:w-40 aspect-[16/10] sm:aspect-[9/14] bg-slate-900 flex-shrink-0 overflow-hidden">
@@ -334,7 +381,7 @@ export default function DraftsPage() {
                         </button>
                       </div>
                     </div>
-                  </div>
+                  </motion.div>
                 );
               })}
 
@@ -363,6 +410,8 @@ export default function DraftsPage() {
           </>
         )}
       </main>
+
+      <MobileBottomNav />
     </div>
   );
 }

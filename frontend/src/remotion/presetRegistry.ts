@@ -1,5 +1,6 @@
 import type React from "react";
 import type { PhotoPresetEditorProps } from "../components/PhotoPresetEditor";
+import { BEAT_SYNC_REGISTRY_ENTRIES } from "./beatSyncPresets";
 
 export interface LoadedComposition {
   component: React.ComponentType<any>;
@@ -656,4 +657,5 @@ export const PRESET_REGISTRY: Record<string, PresetRegistryEntry> = {
       accentColor: "violet",
     },
   },
+  ...BEAT_SYNC_REGISTRY_ENTRIES,
 };

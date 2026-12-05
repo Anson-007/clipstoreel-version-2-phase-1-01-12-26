@@ -20,6 +20,7 @@ import {
   CheckCircle2,
   Clock,
   Layers,
+  LayoutGrid,
   AlertCircle,
   CreditCard,
   Plus,
@@ -28,6 +29,8 @@ import {
 import { useAuth } from "../../context/AuthContext";
 import { BrandLogo } from "../../components/BrandLogo";
 import { UserAccountMenu } from "../../components/UserAccountMenu";
+import { AdminHeroSpotlightTab } from "../../components/admin/AdminHeroSpotlightTab";
+import { AdminHomeCategoriesTab } from "../../components/admin/AdminHomeCategoriesTab";
 import {
   ALL_TEMPLATES,
   FEATURED_TEMPLATES,
@@ -94,7 +97,7 @@ export default function AdminDashboardPage() {
   const [roleWaitDone, setRoleWaitDone] = useState(false);
   const [timeframe, setTimeframe] = useState<AdminTimeframe>("30d");
   const [activeTab, setActiveTab] = useState<
-    "templates" | "users" | "exports" | "payments"
+    "templates" | "spotlight" | "categories" | "users" | "exports" | "payments"
   >("templates");
 
   const [data, setData] = useState<AdminDashboardData | null>(null);
@@ -727,6 +730,30 @@ export default function AdminDashboardPage() {
           </button>
           <button
             type="button"
+            onClick={() => setActiveTab("spotlight")}
+            className={`px-4 py-2.5 text-xs font-bold border-b-2 transition-colors whitespace-nowrap cursor-pointer flex items-center gap-1.5 ${
+              activeTab === "spotlight"
+                ? "border-purple-600 text-purple-700"
+                : "border-transparent text-slate-500 hover:text-slate-800"
+            }`}
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            Hero Spotlight
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("categories")}
+            className={`px-4 py-2.5 text-xs font-bold border-b-2 transition-colors whitespace-nowrap cursor-pointer flex items-center gap-1.5 ${
+              activeTab === "categories"
+                ? "border-purple-600 text-purple-700"
+                : "border-transparent text-slate-500 hover:text-slate-800"
+            }`}
+          >
+            <LayoutGrid className="w-3.5 h-3.5" />
+            Home Categories
+          </button>
+          <button
+            type="button"
             onClick={() => setActiveTab("users")}
             className={`px-4 py-2.5 text-xs font-bold border-b-2 transition-colors whitespace-nowrap cursor-pointer flex items-center gap-1.5 ${
               activeTab === "users"
@@ -1001,6 +1028,14 @@ export default function AdminDashboardPage() {
               </div>
             </div>
           </section>
+        )}
+
+        {activeTab === "spotlight" && (
+          <AdminHeroSpotlightTab onToast={showToast} onError={setErrorMsg} />
+        )}
+
+        {activeTab === "categories" && (
+          <AdminHomeCategoriesTab onToast={showToast} onError={setErrorMsg} />
         )}
 
         {/* TAB 2: USERS, PLANS & SPLIT CREDITS */}

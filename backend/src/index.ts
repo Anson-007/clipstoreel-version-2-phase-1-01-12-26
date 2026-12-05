@@ -12,6 +12,10 @@ import { musicRouter } from "./routes/music";
 import { billingRouter } from "./routes/billing";
 import { exportsRouter } from "./routes/exports";
 import { draftsRouter } from "./routes/drafts";
+import {
+  homeConfigPublicRouter,
+  homeConfigAdminRouter,
+} from "./routes/homeConfig";
 
 const app = express();
 
@@ -37,6 +41,8 @@ app.use("/api/me", meRouter);
 app.use("/api/templates", templatesRouter);
 app.use("/api/watermark", watermarkRouter);
 app.use("/api/analytics", analyticsRouter);
+app.use("/api/home-config", homeConfigPublicRouter);
+app.use("/api/admin/home-config", homeConfigAdminRouter);
 app.use("/api/admin", adminRouter);
 app.use("/api/music", musicRouter);
 app.use("/api/billing", billingRouter);

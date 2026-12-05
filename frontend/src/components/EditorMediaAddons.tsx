@@ -17,23 +17,23 @@ export const SlotCounterPill: React.FC<SlotCounterPillProps> = ({
   const isFull = currentCount >= maxSlots;
   const label =
     mediaType === "videos"
-      ? "Videos"
+      ? "Clips"
       : mediaType === "mixed"
-        ? "Clips"
+        ? "Items"
         : "Photos";
 
   return (
     <div
-      className={`flex-shrink-0 inline-flex items-center gap-1.5 rounded-full border py-1.5 px-3 text-[11px] font-bold whitespace-nowrap transition-colors ${
+      className={`flex-shrink-0 inline-flex items-center gap-1.5 rounded-full border py-1 px-2.5 sm:py-1.5 sm:px-3 text-[11px] font-bold whitespace-nowrap transition-colors ${
         isFull
           ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-          : "border-slate-200 bg-slate-100 text-slate-700"
+          : "border-purple-200/80 bg-purple-50/70 text-purple-800"
       }`}
     >
       {mediaType === "videos" ? (
-        <Film className="w-3.5 h-3.5 text-amber-600" />
+        <Film className="w-3.5 h-3.5 text-purple-600" />
       ) : (
-        <Camera className="w-3.5 h-3.5 text-amber-600" />
+        <Camera className="w-3.5 h-3.5 text-purple-600" />
       )}
       <span>
         {currentCount} / {maxSlots} {label}
@@ -57,24 +57,24 @@ export const AddOutroGridCard: React.FC<AddOutroGridCardProps> = ({
     <button
       type="button"
       onClick={onOpenOutroTab}
-      className={`group relative aspect-[9/14] w-full rounded-xl overflow-hidden border-2 border-dashed transition-all duration-200 flex flex-col items-center justify-center p-2.5 text-center cursor-pointer shadow-sm hover:shadow-md hover:-translate-y-0.5 ${
+      className={`group relative aspect-[3/4] lg:aspect-[9/14] w-full rounded-xl overflow-hidden border-2 border-dashed transition-all duration-200 flex flex-col items-center justify-center p-1.5 lg:p-2 text-center cursor-pointer shadow-xs hover:shadow-md active:scale-[0.97] ${
         isOutroEnabled
           ? "border-emerald-400 bg-gradient-to-b from-emerald-50/90 via-white to-teal-50/80 hover:border-emerald-500"
-          : "border-amber-300 bg-gradient-to-b from-amber-50/70 via-white to-rose-50/60 hover:border-amber-500 hover:bg-amber-50/90"
+          : "border-purple-300 bg-gradient-to-b from-purple-50/70 via-white to-indigo-50/60 hover:border-purple-500 hover:bg-purple-50/90"
       }`}
     >
       <span
-        className={`absolute top-1.5 left-1.5 right-1.5 px-1.5 py-0.5 rounded-md text-[8px] font-extrabold uppercase tracking-wider truncate ${
+        className={`absolute top-1 left-1 right-1 px-1 py-0.5 rounded text-[7.5px] lg:text-[8px] font-extrabold uppercase tracking-wider truncate ${
           isOutroEnabled
             ? "bg-emerald-600 text-white"
-            : "bg-amber-500/90 text-white"
+            : "bg-purple-600/90 text-white"
         }`}
       >
-        {isOutroEnabled ? "Outro Active" : "+ 5s Outro"}
+        {isOutroEnabled ? "Outro On" : "+5s Outro"}
       </span>
 
       {isOutroEnabled && logoUrl ? (
-        <div className="w-11 h-11 rounded-xl bg-white border border-emerald-200 p-1.5 shadow-sm mb-2 mt-3 flex items-center justify-center overflow-hidden">
+        <div className="w-8 h-8 lg:w-11 lg:h-11 rounded-lg lg:rounded-xl bg-white border border-emerald-200 p-1 shadow-xs mb-1 mt-3 flex items-center justify-center overflow-hidden">
           <img
             src={logoUrl}
             alt="Brand Logo"
@@ -83,29 +83,27 @@ export const AddOutroGridCard: React.FC<AddOutroGridCardProps> = ({
         </div>
       ) : (
         <div
-          className={`w-10 h-10 rounded-2xl flex items-center justify-center mb-2 mt-3 shadow-sm transition-transform duration-200 group-hover:scale-110 ${
+          className={`w-7 h-7 lg:w-10 lg:h-10 rounded-xl lg:rounded-2xl flex items-center justify-center mb-1 mt-3 shadow-xs transition-transform duration-200 group-hover:scale-110 ${
             isOutroEnabled
               ? "bg-emerald-500 text-white"
-              : "bg-gradient-to-tr from-amber-500 via-orange-500 to-rose-500 text-white"
+              : "bg-gradient-to-tr from-purple-600 via-violet-600 to-indigo-600 text-white"
           }`}
         >
           {isOutroEnabled ? (
-            <CheckCircle2 className="w-5 h-5" />
+            <CheckCircle2 className="w-3.5 h-3.5 lg:w-5 lg:h-5" />
           ) : (
-            <Plus className="w-5 h-5 stroke-[2.5]" />
+            <Plus className="w-3.5 h-3.5 lg:w-5 lg:h-5 stroke-[2.5]" />
           )}
         </div>
       )}
 
-      <span className="text-[11px] font-black text-slate-900 leading-tight flex items-center justify-center gap-1">
-        <Sparkles className="w-3 h-3 text-amber-500 flex-shrink-0" />
-        {isOutroEnabled ? "Edit Outro" : "Add Outro"}
+      <span className="text-[9.5px] lg:text-[11px] font-black text-slate-900 leading-tight flex items-center justify-center gap-0.5">
+        <Sparkles className="w-2.5 h-2.5 lg:w-3 lg:h-3 text-purple-600 flex-shrink-0" />
+        {isOutroEnabled ? "Outro" : "Add Outro"}
       </span>
 
-      <span className="text-[9px] font-medium text-slate-500 mt-1 leading-tight px-1">
-        {isOutroEnabled
-          ? "Tap to customize logo & handle"
-          : "Add your logo & social card"}
+      <span className="hidden lg:block text-[9px] font-medium text-slate-500 mt-0.5 leading-tight px-0.5 line-clamp-2">
+        {isOutroEnabled ? "Tap to customize" : "Logo & social card"}
       </span>
     </button>
   );

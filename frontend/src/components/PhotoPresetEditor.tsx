@@ -7,6 +7,7 @@ import React, {
   useCallback,
   useMemo,
 } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import { Player, PlayerRef } from "@remotion/player";
 import { UserAccountMenu } from "./UserAccountMenu";
 import {
@@ -48,9 +49,16 @@ import { TrendingExportModal } from "./TrendingExportModal";
 import { ImageCropModal } from "./ImageCropModal";
 import { EditorOnboardingTour } from "./EditorOnboardingTour";
 import { getTemplateConfig } from "../data/templates";
+import {
+  clearSavedBrandOutro,
+  loadSavedBrandOutro,
+  saveBrandOutroPreset,
+  type SavedBrandOutroPreset,
+} from "../lib/brandOutroStorage";
 import Link from "next/link";
 import {
   ArrowLeft,
+  ArrowRight,
   UploadCloud,
   Download,
   Music,
@@ -72,9 +80,17 @@ import {
   FolderOpen,
   Info,
   X,
+  Trash2,
+  Maximize2,
+  Minimize2,
+  Cpu,
+  SlidersHorizontal,
+  Film,
 } from "lucide-react";
 
 export type OutroTransitionType = "cut" | "fade" | "slice" | "circle" | "slide";
+
+const MOBILE_GPU_NOTICE_KEY = "ctr_mobile_gpu_notice_seen_v1";
 
 const DEFAULT_FALLBACK_PHOTOS = [
   "/w1.jpg",
@@ -220,7 +236,6 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
   backHref: propBackHref,
   isTrending = true,
   igCaption,
-  exportGradient = "from-amber-500 via-rose-500 to-red-500",
   fallbackPhotos = DEFAULT_FALLBACK_PHOTOS,
   mediaType = "photos",
   accept = "image/*",
@@ -248,6 +263,59 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
 
   const [activeTab, setActiveTab] = useState<"media" | "branding">("media");
   const [showTourReplay, setShowTourReplay] = useState(false);
+
+  // Mobile 2-tab mode ("edit" by default, "preview" for video playback & export)
+  const [mobileView, setMobileView] = useState<"edit" | "preview">("edit");
+  const [isFullscreenPreview, setIsFullscreenPreview] = useState(false);
+  const [isMobileViewport, setIsMobileViewport] = useState(false);
+  const [showMobileGpuNotice, setShowMobileGpuNotice] = useState(false);
+
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 1023px)");
+    const update = () => setIsMobileViewport(mq.matches);
+    update();
+    mq.addEventListener("change", update);
+    return () => mq.removeEventListener("change", update);
+  }, []);
+
+  // Show mobile GPU preview notice once per session when user enters Preview tab on mobile
+  useEffect(() => {
+    if (
+      !isMobileViewport ||
+      mobileView !== "preview" ||
+      typeof window === "undefined"
+    ) {
+      return;
+    }
+    try {
+      if (window.sessionStorage.getItem(MOBILE_GPU_NOTICE_KEY) === "1") return;
+    } catch {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setShowMobileGpuNotice(true);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [isMobileViewport, mobileView]);
+
+  const dismissMobileGpuNotice = () => {
+    setShowMobileGpuNotice(false);
+    try {
+      window.sessionStorage.setItem(MOBILE_GPU_NOTICE_KEY, "1");
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
+  // Allow Escape key to exit fullscreen preview
+  useEffect(() => {
+    if (!isFullscreenPreview) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setIsFullscreenPreview(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isFullscreenPreview]);
 
   const [draftSlots, setDraftSlots] = useState<SlotMediaItem[]>(() =>
     createInitialSlots(defaultPhotos, maxSlots),
@@ -346,6 +414,26 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
   );
   const canUseDrafts = isAdmin || planTier !== "basic";
 
+  // Pro Saved Brand Outro Profile
+  const [savedBrandOutro, setSavedBrandOutro] =
+    useState<SavedBrandOutroPreset | null>(null);
+  const [brandOutroStatus, setBrandOutroStatus] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!user?.id || !canUseDrafts) {
+      setSavedBrandOutro(null);
+      return;
+    }
+    setSavedBrandOutro(loadSavedBrandOutro(user.id));
+  }, [user?.id, canUseDrafts]);
+
+  const showBrandStatus = useCallback((msg: string) => {
+    setBrandOutroStatus(msg);
+    window.setTimeout(() => {
+      setBrandOutroStatus((curr) => (curr === msg ? null : curr));
+    }, 2400);
+  }, []);
+
   const requireAuth = useCallback((): boolean => {
     if (authLoading) return false;
     if (!user) {
@@ -369,7 +457,7 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
     }
   }, [user, profile, cleanCredits, watermarkedCredits]);
 
-  // Stable Remotion wrapper component — prevents Player remounts while burning watermark on export
+  // Stable Remotion wrapper component
   const WatermarkedComponent = useMemo<React.ComponentType<any>>(() => {
     const InnerComponent = component;
     const Wrapped: React.ComponentType<any> = ({
@@ -647,14 +735,63 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
     }, 150);
   }, [BASE_DURATION]);
 
+  const handleSaveDefaultBrand = useCallback(async () => {
+    if (!user?.id) return;
+    if (!canUseDrafts) {
+      setUpgradeModal({ isOpen: true, reason: "upgrade" });
+      return;
+    }
+    if (outroData.styleType === "none") return;
+
+    const saved = await saveBrandOutroPreset(user.id, {
+      ...outroData,
+      styleType: outroData.styleType,
+    });
+    setSavedBrandOutro(saved);
+    showBrandStatus("Brand saved for 1-click reuse!");
+  }, [user?.id, canUseDrafts, outroData, showBrandStatus]);
+
+  const handleApplySavedBrand = useCallback(() => {
+    if (!savedBrandOutro) return;
+    setOutroLogoStoragePath(null);
+    setOutroData((prev) => ({
+      ...prev,
+      styleType: savedBrandOutro.styleType,
+      logoUrl: savedBrandOutro.logoDataUrl ?? prev.logoUrl,
+      contactText: savedBrandOutro.contactText,
+      socialHandle: savedBrandOutro.socialHandle,
+      customBgColor: savedBrandOutro.customBgColor,
+      gradientIndex: savedBrandOutro.gradientIndex,
+      transitionType: savedBrandOutro.transitionType,
+      logoAnim: savedBrandOutro.logoAnim,
+      textAnim: savedBrandOutro.textAnim,
+      animSpeed: savedBrandOutro.animSpeed,
+      contactTextSize: savedBrandOutro.contactTextSize,
+      socialTextSize: savedBrandOutro.socialTextSize,
+      logoScaleMultiplier: savedBrandOutro.logoScaleMultiplier,
+      logoOffsetY: savedBrandOutro.logoOffsetY,
+      bgDimOpacity: savedBrandOutro.bgDimOpacity,
+    }));
+    ensureOutroVisible(40);
+    showBrandStatus("Saved brand applied!");
+  }, [savedBrandOutro, ensureOutroVisible, showBrandStatus]);
+
+  const handleClearSavedBrand = useCallback(() => {
+    clearSavedBrandOutro(user?.id);
+    setSavedBrandOutro(null);
+    showBrandStatus("Saved brand cleared");
+  }, [user?.id, showBrandStatus]);
+
   const handleOpenOutroFromGrid = useCallback(() => {
     if (!requireAuth()) return;
     setActiveTab("branding");
     if (outroData.styleType === "none") {
       setOutroData((prev) => ({ ...prev, styleType: "classic" }));
     }
-    ensureOutroVisible(40);
-  }, [requireAuth, outroData.styleType, ensureOutroVisible]);
+    if (!isMobileViewport) {
+      ensureOutroVisible(40);
+    }
+  }, [requireAuth, outroData.styleType, isMobileViewport, ensureOutroVisible]);
 
   useEffect(() => {
     let animationFrameId: number;
@@ -927,6 +1064,10 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
     setHasUnappliedChanges(false);
     setShowEmptySlotPrompt(false);
 
+    if (isMobileViewport) {
+      setMobileView("preview");
+    }
+
     setIsUpdating(true);
     setTimeout(() => {
       if (playerRef.current) {
@@ -934,7 +1075,7 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
         playerRef.current.play();
       }
       setIsUpdating(false);
-    }, 120);
+    }, 150);
   };
 
   const handlePreviewButtonClick = () => {
@@ -943,6 +1084,45 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
       return;
     }
     applyPreview(false);
+  };
+
+  // Mobile 2-tab switchers
+  const handleMobileSwitchToEdit = () => {
+    if (playerRef.current && playerRef.current.isPlaying()) {
+      playerRef.current.pause();
+    }
+    setMobileView("edit");
+  };
+
+  const handleMobileGoToPreview = () => {
+    if (hasUnappliedChanges) {
+      if (uploadedCount > 0 && emptyCount > 0) {
+        setShowEmptySlotPrompt(true);
+        return;
+      }
+      applyPreview(false);
+      return;
+    }
+    setMobileView("preview");
+    setTimeout(() => {
+      if (playerRef.current) {
+        playerRef.current.play();
+      }
+    }, 150);
+  };
+
+  const handleMobilePreviewOutro = () => {
+    if (hasUnappliedChanges) {
+      const resolved = resolveSlotUrls(draftSlots, repeatUserPhotosMode);
+      setCommittedPhotos(resolved);
+      setHasUnappliedChanges(false);
+    }
+    setMobileView("preview");
+    ensureOutroVisible(45);
+  };
+
+  const handleOpenFullscreen = () => {
+    setIsFullscreenPreview(true);
   };
 
   // --- CLOUD DRAFT SAVE FLOW ---
@@ -977,7 +1157,7 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
           });
         }
       } catch {
-        // Backend still enforces limits safely
+        // Backend enforces limits safely
       }
     }
 
@@ -1243,6 +1423,25 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
   // --- EXPORT FLOW ---
   const handleExport = async (muteAudio: boolean = false) => {
     setShowExportModal(false);
+
+    if (
+      typeof window !== "undefined" &&
+      typeof (window as unknown as { VideoEncoder?: unknown }).VideoEncoder ===
+        "undefined"
+    ) {
+      setUploadError({
+        show: true,
+        message:
+          "This browser does not support in-browser GPU video export. Please open Clips to Reel in Chrome or Safari to export your MP4.",
+      });
+      return;
+    }
+
+    if (isMobileViewport) {
+      setIsFullscreenPreview(false);
+      setMobileView("preview");
+    }
+
     if (playerRef.current && playerRef.current.isPlaying()) {
       playerRef.current.pause();
     }
@@ -1256,7 +1455,6 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
     }[resolution];
 
     try {
-      // Step 1: Server-side pre-flight check (no credit deducted yet)
       const precheck = await checkExportAccess(templateId);
       if (!precheck.allowed) {
         setIsExporting(false);
@@ -1329,7 +1527,6 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
 
       const blob = await getBlob();
 
-      // Step 2: Deduct 1 credit atomically (Clean burns first, then Watermarked)
       setStatusMessage("Finalizing export...");
       const consumed = await consumeExportCredit(templateId);
       if (!consumed.allowed) {
@@ -1355,7 +1552,6 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
       document.body.removeChild(link);
       URL.revokeObjectURL(downloadUrl);
 
-      // Update live preview watermark immediately if user just burned their last clean credit
       if (!consumed.isAdmin && consumed.cleanCredits === 0) {
         setShouldWatermark(true);
         if (!consumed.hadWatermark && consumed.watermarkedCredits > 0) {
@@ -1366,6 +1562,13 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
             `Downloaded! You've used all watermark-free exports. Your next ${wmLabel} will include a Clips to Reel watermark.`,
           );
         }
+      }
+
+      if (canUseDrafts && user?.id && outroData.styleType !== "none") {
+        void saveBrandOutroPreset(user.id, {
+          ...outroData,
+          styleType: outroData.styleType,
+        }).then((saved) => setSavedBrandOutro(saved));
       }
 
       void refreshProfile();
@@ -1385,7 +1588,12 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
       }, 2500);
     } catch (err: any) {
       console.error(err);
-      alert(`Export error: ${err.message || "Failed to render video"}`);
+      setUploadError({
+        show: true,
+        message:
+          err?.message ||
+          "Export failed. On mobile, try switching resolution to 1080p and closing other tabs.",
+      });
       setIsExporting(false);
       setRenderProgress(0);
       setStatusMessage(null);
@@ -1420,9 +1628,11 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
         void handleExport(false);
       }
     } catch (err: any) {
-      alert(
-        err?.message || "Could not verify export access. Please try again.",
-      );
+      setUploadError({
+        show: true,
+        message:
+          err?.message || "Could not verify export access. Please try again.",
+      });
     } finally {
       setCheckingExportAccess(false);
     }
@@ -1447,11 +1657,247 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
   const singularMedia = mediaType === "videos" ? "clip" : "photo";
   const pluralMedia = mediaType === "videos" ? "clips" : "photos";
 
+  const creditStatusStrip =
+    user && profile && !isAdmin ? (
+      <div
+        className={`flex items-center justify-between gap-2 rounded-xl px-3 py-1.5 text-[10.5px] sm:text-[11px] font-bold border ${
+          cleanCredits > 0
+            ? "bg-emerald-50/80 border-emerald-200/80 text-emerald-800"
+            : watermarkedCredits > 0
+              ? "bg-amber-50 border-amber-200 text-amber-900"
+              : "bg-red-50 border-red-200 text-red-700"
+        }`}
+      >
+        {cleanCredits > 0 ? (
+          <>
+            <span className="flex items-center gap-1.5 truncate">
+              <Sparkles className="w-3.5 h-3.5 text-emerald-600 flex-shrink-0" />
+              <span className="truncate">
+                {cleanCredits} watermark-free{" "}
+                {cleanCredits === 1 ? "export" : "exports"} left
+              </span>
+            </span>
+            {watermarkedCredits > 0 && (
+              <span className="text-[10px] font-semibold text-emerald-700/80 flex-shrink-0">
+                +{watermarkedCredits} WM
+              </span>
+            )}
+          </>
+        ) : watermarkedCredits > 0 ? (
+          <>
+            <span className="flex items-center gap-1.5 truncate">
+              <Info className="w-3.5 h-3.5 text-amber-600 flex-shrink-0" />
+              <span className="truncate">
+                Watermarked export &bull; {watermarkedCredits} left
+              </span>
+            </span>
+            <button
+              type="button"
+              onClick={() =>
+                setUpgradeModal({
+                  isOpen: true,
+                  reason: "remove_watermark",
+                })
+              }
+              className="text-[10px] font-black text-amber-800 hover:text-amber-950 underline underline-offset-2 cursor-pointer flex-shrink-0"
+            >
+              Remove →
+            </button>
+          </>
+        ) : (
+          <>
+            <span className="flex items-center gap-1.5 truncate">
+              <AlertCircle className="w-3.5 h-3.5 text-red-500 flex-shrink-0" />
+              <span>0 exports left</span>
+            </span>
+            <button
+              type="button"
+              onClick={() =>
+                setUpgradeModal({ isOpen: true, reason: "no_credits" })
+              }
+              className="text-[10px] font-black text-red-700 hover:text-red-900 underline underline-offset-2 cursor-pointer flex-shrink-0"
+            >
+              Top Up →
+            </button>
+          </>
+        )}
+      </div>
+    ) : null;
+
   return (
-    <div className="relative flex flex-col lg:flex-row h-[100dvh] w-full overflow-hidden bg-gradient-to-b from-indigo-950 via-slate-900 to-black lg:bg-none lg:bg-[#FDFDFF] font-sans text-slate-800">
+    <div className="relative flex flex-col lg:flex-row h-[100dvh] w-full overflow-hidden bg-[#FDFDFF] font-sans text-slate-800">
+      {/* MOBILE ROOT-LEVEL EXPORT PROGRESS & DRAFT RESTORE OVERLAY (< lg) */}
+      {isExporting && (
+        <div className="lg:hidden fixed inset-0 z-[125] flex items-center justify-center bg-slate-950/75 backdrop-blur-sm p-4">
+          <div className="w-full max-w-xs bg-white/95 backdrop-blur-xl border border-purple-100 rounded-3xl p-5 shadow-2xl">
+            <div className="flex items-center justify-between text-xs font-bold text-slate-800 mb-3">
+              <span className="flex items-center gap-2 text-purple-700">
+                <Loader2 className="w-4 h-4 animate-spin" /> Rendering GPU...
+              </span>
+              <span className="font-mono text-purple-700 bg-purple-50 px-2 py-0.5 rounded-lg border border-purple-100">
+                {renderProgress}%
+              </span>
+            </div>
+            <div className="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden border border-slate-200">
+              <div
+                className="h-full bg-gradient-to-r from-purple-600 via-indigo-600 to-fuchsia-600 rounded-full transition-all duration-300"
+                style={{ width: `${Math.max(4, renderProgress)}%` }}
+              />
+            </div>
+            <p className="text-[11px] text-slate-500 text-center mt-3 truncate">
+              {statusMessage}
+            </p>
+          </div>
+        </div>
+      )}
+
+      {isLoadingDraft && !isExporting && (
+        <div className="lg:hidden fixed inset-0 z-[120] flex flex-col items-center justify-center gap-2.5 bg-slate-950/60 backdrop-blur-sm">
+          <Loader2 className="w-8 h-8 text-white animate-spin" />
+          <span className="text-xs font-bold text-white">
+            Restoring cloud draft...
+          </span>
+        </div>
+      )}
+
+      {/* MOBILE EMPTY-SLOT CHOICE MODAL (< lg only — always visible even if scrolled down) */}
+      <AnimatePresence>
+        {showEmptySlotPrompt && isMobileViewport && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.16 }}
+            onClick={() => setShowEmptySlotPrompt(false)}
+            className="lg:hidden fixed inset-0 z-[112] bg-slate-950/65 backdrop-blur-xs flex items-end sm:items-center justify-center p-3"
+          >
+            <motion.div
+              initial={{ y: 24, opacity: 0, scale: 0.96 }}
+              animate={{ y: 0, opacity: 1, scale: 1 }}
+              exit={{ y: 20, opacity: 0, scale: 0.96 }}
+              transition={{ type: "spring", stiffness: 360, damping: 30 }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-sm rounded-3xl bg-white border border-slate-200 shadow-2xl p-5 space-y-4"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-purple-50 border border-purple-200 text-purple-700 text-[10px] font-black uppercase">
+                    {emptyCount} Empty {emptyCount === 1 ? "Slot" : "Slots"}
+                  </span>
+                  <h3 className="text-sm font-black text-slate-950 mt-2">
+                    Fill remaining slots for preview?
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+                    You uploaded <strong>{uploadedCount}</strong>{" "}
+                    {uploadedCount === 1 ? singularMedia : pluralMedia}. Repeat
+                    them to fill the remaining {emptyCount} slots, or keep
+                    template samples?
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowEmptySlotPrompt(false)}
+                  aria-label="Close"
+                  className="p-1.5 rounded-xl bg-slate-100 text-slate-500 cursor-pointer flex-shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="flex flex-col gap-2">
+                <button
+                  type="button"
+                  onClick={() => applyPreview(true)}
+                  className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-purple-600 via-violet-600 to-indigo-600 text-white text-xs font-black shadow-md shadow-purple-600/20 cursor-pointer"
+                >
+                  Repeat My {mediaType === "videos" ? "Clips" : "Photos"} &amp;
+                  Preview
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyPreview(false)}
+                  className="w-full py-3 px-4 rounded-xl bg-slate-100 active:bg-slate-200 text-slate-800 text-xs font-bold cursor-pointer"
+                >
+                  Use Template Samples &amp; Preview
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* MOBILE GPU PREVIEW PERFORMANCE POPUP (Once per session on mobile Preview tab) */}
+      <AnimatePresence>
+        {showMobileGpuNotice && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            onClick={dismissMobileGpuNotice}
+            className="lg:hidden fixed inset-0 z-[115] bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4"
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.92, y: 14 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.94, y: 10 }}
+              transition={{ type: "spring", stiffness: 340, damping: 26 }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-sm rounded-3xl bg-white border border-slate-200 shadow-2xl overflow-hidden"
+            >
+              <div className="bg-gradient-to-br from-purple-600 via-indigo-600 to-violet-700 p-5 text-white relative">
+                <button
+                  type="button"
+                  onClick={dismissMobileGpuNotice}
+                  aria-label="Close notice"
+                  className="absolute top-3.5 right-3.5 p-1.5 rounded-full bg-white/15 hover:bg-white/25 text-white cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+                <div className="h-11 w-11 rounded-2xl bg-white/15 border border-white/25 flex items-center justify-center mb-3">
+                  <Cpu className="w-5 h-5 text-white" />
+                </div>
+                <h3 className="text-base font-black tracking-tight">
+                  Live Mobile GPU Preview
+                </h3>
+                <p className="text-[11px] text-purple-100 mt-1 leading-relaxed">
+                  Quick heads-up before you preview on your phone
+                </p>
+              </div>
+
+              <div className="p-5 space-y-4">
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  Because Clips to Reel renders effects live using your{" "}
+                  <strong className="text-slate-900">phone&apos;s GPU</strong>,
+                  the live preview may briefly pause or stutter on fast beat
+                  cuts.
+                </p>
+
+                <div className="rounded-2xl bg-emerald-50 border border-emerald-200/80 px-3.5 py-2.5 flex items-start gap-2.5 text-[11px] text-emerald-900">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0 mt-0.5" />
+                  <span className="font-medium leading-snug">
+                    Don&apos;t worry &mdash; your{" "}
+                    <strong>exported MP4 video</strong> is frame-rendered
+                    cleanly and will play <strong>100% smoothly</strong>!
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={dismissMobileGpuNotice}
+                  className="w-full py-3 rounded-xl bg-gradient-to-r from-purple-600 via-violet-600 to-indigo-600 text-white text-xs font-black shadow-md shadow-purple-600/20 cursor-pointer"
+                >
+                  Got it, Watch Preview
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       {exportNoticeToast && (
-        <div className="fixed bottom-5 right-5 z-[95] max-w-sm rounded-2xl bg-slate-950 text-white border border-amber-400/40 px-4 py-3.5 shadow-2xl flex items-start gap-3 animate-in fade-in slide-in-from-bottom-3 duration-200">
-          <Info className="w-4 h-4 text-amber-400 flex-shrink-0 mt-0.5" />
+        <div className="fixed bottom-5 right-5 left-5 sm:left-auto z-[95] sm:max-w-sm rounded-2xl bg-slate-950 text-white border border-purple-400/40 px-4 py-3.5 shadow-2xl flex items-start gap-3 animate-in fade-in slide-in-from-bottom-3 duration-200">
+          <Info className="w-4 h-4 text-purple-400 flex-shrink-0 mt-0.5" />
           <div className="space-y-2 flex-1">
             <p className="text-xs leading-relaxed text-slate-100">
               {exportNoticeToast}
@@ -1551,20 +1997,21 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
       />
 
       {uploadError.show && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-200">
+        <div className="fixed inset-0 z-[130] bg-slate-900/65 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-200">
           <div className="w-full max-w-sm bg-white rounded-[2rem] p-6 shadow-2xl border border-slate-100 text-center animate-in zoom-in-95 duration-200">
             <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-red-50 text-red-500 mb-4 border border-red-100 shadow-sm">
               <AlertCircle className="w-7 h-7" />
             </div>
             <h3 className="text-lg font-black text-slate-900 tracking-tight">
-              Upload Issue
+              Notice
             </h3>
             <p className="text-xs text-slate-500 mt-2 mb-6 px-2 leading-relaxed">
               {uploadError.message}
             </p>
             <button
+              type="button"
               onClick={() => setUploadError({ show: false, message: "" })}
-              className="w-full py-3 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-slate-800 transition-colors shadow-md"
+              className="w-full py-3 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-slate-800 transition-colors shadow-md cursor-pointer"
             >
               Got it
             </button>
@@ -1572,27 +2019,164 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
         </div>
       )}
 
-      <main className="order-1 lg:order-2 h-[48dvh] lg:h-full w-full flex-1 flex flex-col items-center justify-center pt-2 pb-0 px-2 lg:p-6 relative z-10 lg:bg-slate-100">
-        <div className="relative flex flex-col items-center justify-center w-full h-full max-w-[460px]">
+      {/* CRISP LIGHT BRAND MOBILE TOP BAR + 2-TAB SWITCHER (Edit | Preview) — < lg ONLY */}
+      <div className="lg:hidden flex flex-col flex-shrink-0 z-50 bg-white/95 backdrop-blur-xl border-b border-slate-200/90 shadow-xs">
+        <header className="flex items-center justify-between gap-2 px-3 h-12 text-slate-900">
+          <div className="flex items-center gap-2 min-w-0">
+            <Link
+              href={backHref}
+              aria-label="Back"
+              className="p-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 flex-shrink-0 transition-colors"
+            >
+              <ArrowLeft className="w-4 h-4" />
+            </Link>
+            <h1 className="text-sm font-black tracking-tight text-slate-950 truncate">
+              {title}
+            </h1>
+          </div>
+
+          <div className="flex items-center gap-1.5 flex-shrink-0">
+            <div className="relative">
+              <select
+                value={resolution}
+                onChange={(e) => setResolution(e.target.value as any)}
+                aria-label="Export resolution"
+                className="appearance-none rounded-full border border-purple-200/90 bg-purple-50 px-2.5 py-1 text-[10px] font-bold text-purple-800 outline-none cursor-pointer pr-6"
+              >
+                <option value="1080p">1080p</option>
+                <option value="2k">2K</option>
+                <option value="4k">4K</option>
+              </select>
+              <Settings2 className="w-2.5 h-2.5 text-purple-500 absolute right-2 top-1.5 pointer-events-none" />
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowTourReplay(true)}
+              title="Quick guide"
+              className="p-1.5 rounded-full bg-slate-100 text-slate-600 hover:text-purple-700 hover:bg-purple-50 cursor-pointer transition-colors"
+            >
+              <HelpCircle className="w-3.5 h-3.5" />
+            </button>
+
+            <UserAccountMenu compact />
+          </div>
+        </header>
+
+        {/* Top-Level Mobile 2-Tab Bar: Edit | Preview */}
+        <div className="px-3 pb-2.5 pt-0.5">
+          <div className="grid grid-cols-2 p-1 rounded-2xl bg-slate-100 border border-slate-200/70">
+            <button
+              type="button"
+              onClick={handleMobileSwitchToEdit}
+              className={`py-2 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                mobileView === "edit"
+                  ? "bg-white text-purple-700 shadow-sm ring-1 ring-slate-200/70"
+                  : "text-slate-500 hover:text-slate-800"
+              }`}
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              Edit
+            </button>
+
+            <button
+              type="button"
+              onClick={handleMobileGoToPreview}
+              className={`relative py-2 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                mobileView === "preview"
+                  ? "bg-gradient-to-r from-purple-600 via-violet-600 to-indigo-600 text-white shadow-sm"
+                  : "text-slate-500 hover:text-slate-800"
+              }`}
+            >
+              <Film className="w-3.5 h-3.5" />
+              Preview
+              {hasUnappliedChanges && mobileView === "edit" && (
+                <span className="h-2 w-2 rounded-full bg-rose-500 ring-2 ring-white animate-pulse" />
+              )}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* PREVIEW STAGE (Full Tab on Mobile when mobileView === "preview" | Permanent Right Stage on Desktop lg+) */}
+      <main
+        className={
+          isFullscreenPreview
+            ? "fixed inset-0 z-[100] h-[100dvh] w-screen bg-[#070912] flex flex-col items-center justify-between p-4 pb-[max(1rem,env(safe-area-inset-bottom))]"
+            : `${
+                mobileView === "preview" ? "flex" : "hidden lg:flex"
+              } order-1 lg:order-2 flex-1 min-h-0 lg:h-full w-full flex-col items-center justify-between lg:justify-center relative z-10 bg-gradient-to-b from-[#17192E] via-[#121324] to-[#0D0E1B] lg:bg-none lg:bg-slate-100 lg:p-6`
+        }
+      >
+        {/* Fullscreen Overlay Top Bar */}
+        {isFullscreenPreview && (
+          <div className="w-full max-w-md flex items-center justify-between gap-2 text-white flex-shrink-0">
+            <div className="min-w-0">
+              <p className="text-sm font-black tracking-tight truncate">
+                {title}
+              </p>
+              <p className="text-[10px] text-slate-400">
+                Full-Screen Preview &bull; {resolution.toUpperCase()}
+              </p>
+            </div>
+            <div className="flex items-center gap-2 flex-shrink-0">
+              <button
+                type="button"
+                onClick={() => setShowInstagramOverlay(!showInstagramOverlay)}
+                className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-bold flex items-center gap-1 cursor-pointer ${
+                  showInstagramOverlay
+                    ? "border-pink-400 bg-pink-500 text-white"
+                    : "border-white/15 bg-white/10 text-white/90 hover:bg-white/20"
+                }`}
+              >
+                {showInstagramOverlay ? (
+                  <EyeOff className="w-3.5 h-3.5" />
+                ) : (
+                  <Eye className="w-3.5 h-3.5" />
+                )}
+                IG UI
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsFullscreenPreview(false)}
+                aria-label="Exit full screen"
+                className="px-3 py-1.5 rounded-xl bg-white text-slate-950 text-[11px] font-black flex items-center gap-1 shadow-lg cursor-pointer"
+              >
+                <Minimize2 className="w-3.5 h-3.5" />
+                Exit
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Video Preview Player Wrapper */}
+        <div
+          className={`relative flex flex-col items-center justify-center w-full ${
+            isFullscreenPreview
+              ? "flex-1 min-h-0 max-w-md py-3"
+              : "flex-1 min-h-0 px-4 pt-3 pb-2 lg:p-0 lg:h-full max-w-[460px]"
+          }`}
+        >
+          {/* Desktop Export Progress Overlay (lg+) */}
           {isExporting && (
-            <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm rounded-[24px]">
-              <div className="w-[80%] bg-white/95 backdrop-blur-xl border border-amber-100 rounded-2xl p-5 shadow-2xl transition-all">
+            <div className="hidden lg:flex absolute inset-0 z-50 items-center justify-center bg-black/50 backdrop-blur-sm rounded-[24px]">
+              <div className="w-[86%] max-w-xs bg-white/95 backdrop-blur-xl border border-purple-100 rounded-2xl p-5 shadow-2xl transition-all">
                 <div className="flex items-center justify-between text-xs font-bold text-slate-800 mb-3">
-                  <span className="flex items-center gap-2 text-amber-600">
-                    <Loader2 className="w-4 h-4 animate-spin" /> Rendering GPU
-                    Frame...
+                  <span className="flex items-center gap-2 text-purple-700">
+                    <Loader2 className="w-4 h-4 animate-spin" /> Rendering
+                    GPU...
                   </span>
-                  <span className="font-mono text-amber-700 bg-amber-50 px-2 py-0.5 rounded-lg border border-amber-100">
+                  <span className="font-mono text-purple-700 bg-purple-50 px-2 py-0.5 rounded-lg border border-purple-100">
                     {renderProgress}%
                   </span>
                 </div>
                 <div className="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden border border-slate-200">
                   <div
-                    className={`h-full bg-gradient-to-r ${exportGradient} rounded-full transition-all duration-300`}
+                    className="h-full bg-gradient-to-r from-purple-600 via-indigo-600 to-fuchsia-600 rounded-full transition-all duration-300"
                     style={{ width: `${Math.max(4, renderProgress)}%` }}
                   />
                 </div>
-                <p className="text-[11px] text-slate-500 text-center mt-3 truncate">
+                <p className="text-[11px] text-slate-500 text-center mt-2.5 truncate">
                   {statusMessage}
                 </p>
               </div>
@@ -1610,7 +2194,13 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
             </div>
           )}
 
-          <div className="h-full max-h-[85%] lg:max-h-[80vh] aspect-[9/16] rounded-2xl lg:rounded-[24px] overflow-hidden bg-black relative flex items-center justify-center shadow-2xl ring-1 ring-white/10 lg:ring-slate-900/10">
+          <div
+            className={`aspect-[9/16] rounded-2xl lg:rounded-[24px] overflow-hidden bg-black relative flex items-center justify-center shadow-2xl ring-1 ring-white/15 lg:ring-slate-900/10 ${
+              isFullscreenPreview
+                ? "h-full max-h-[75dvh]"
+                : "h-full max-h-[calc(100%-56px)] lg:max-h-[80vh]"
+            }`}
+          >
             <Player
               ref={playerRef}
               component={WatermarkedComponent}
@@ -1639,6 +2229,22 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
               acknowledgeRemotionLicense
             />
 
+            {/* Quick Fullscreen Corner Trigger */}
+            {!isFullscreenPreview && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleOpenFullscreen();
+                }}
+                title="Full-screen preview"
+                aria-label="Open full-screen preview"
+                className="absolute top-2.5 right-2.5 z-30 p-1.5 rounded-lg bg-black/55 hover:bg-black/80 text-white backdrop-blur-md border border-white/20 transition-all hover:scale-105 cursor-pointer"
+              >
+                <Maximize2 className="w-3.5 h-3.5" />
+              </button>
+            )}
+
             {showInstagramOverlay && (
               <div className="absolute inset-0 pointer-events-none z-30 flex flex-col justify-between p-3 lg:p-4 pt-4 lg:pt-6 pb-4 lg:pb-5 font-sans select-none">
                 <div className="w-full flex items-center justify-between text-white/95 drop-shadow-md px-1 lg:px-2">
@@ -1653,15 +2259,15 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
                 <div className="w-full flex items-end justify-between pb-2 lg:pb-3 h-full">
                   <div className="flex-1 max-w-[70%] lg:max-w-[76%] text-white drop-shadow-md space-y-1.5 pl-1 mb-2 lg:mb-0">
                     <div className="flex items-center gap-1.5 lg:gap-2">
-                      <div className="h-6 w-6 lg:h-7 lg:w-7 rounded-full border border-white/60 bg-gradient-to-tr from-amber-400 to-rose-600 p-[1.5px]">
+                      <div className="h-6 w-6 lg:h-7 lg:w-7 rounded-full border border-white/60 bg-gradient-to-tr from-purple-500 to-fuchsia-600 p-[1.5px]">
                         <div className="h-full w-full rounded-full bg-slate-900 flex items-center justify-center">
                           <span className="text-[7px] lg:text-[9px] font-bold text-white">
-                            RS
+                            CR
                           </span>
                         </div>
                       </div>
                       <span className="text-[11px] lg:text-[11px] font-bold text-white">
-                        reelstudio.ai
+                        clipstoreel.com
                       </span>
                     </div>
                     <p className="text-[10px] lg:text-[10px] leading-tight text-white/95 line-clamp-2">
@@ -1679,45 +2285,209 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
             )}
           </div>
 
-          <div className="w-full max-w-[90%] lg:max-w-[80%] flex flex-col gap-2 mt-3 lg:mt-4">
+          {/* Playback Controls Row */}
+          <div
+            className={`w-full flex items-center gap-2 mt-3 ${
+              isFullscreenPreview
+                ? "max-w-sm"
+                : "max-w-[96%] lg:max-w-[80%] lg:flex-col lg:gap-2 lg:mt-4"
+            }`}
+          >
+            <button
+              type="button"
+              onClick={togglePlayPause}
+              className={`${
+                isFullscreenPreview ? "flex" : "lg:hidden flex"
+              } w-9 h-9 rounded-full bg-purple-600 hover:bg-purple-500 items-center justify-center text-white flex-shrink-0 shadow-md shadow-purple-600/30 cursor-pointer`}
+            >
+              {isPlaying ? (
+                <Pause className="w-4 h-4 fill-white" />
+              ) : (
+                <Play className="w-4 h-4 fill-white ml-0.5" />
+              )}
+            </button>
+
             <div
-              className="w-full h-1.5 lg:h-2 bg-white/20 lg:bg-slate-200 rounded-full cursor-pointer relative overflow-hidden"
+              className={`flex-1 h-1.5 rounded-full cursor-pointer relative overflow-hidden ${
+                isFullscreenPreview
+                  ? "bg-white/25"
+                  : "lg:flex-none lg:w-full lg:h-2 bg-white/20 lg:bg-slate-200"
+              }`}
               onClick={handleSeekVideo}
             >
               <div
-                className="h-full bg-amber-500 rounded-full transition-all duration-75"
+                className="h-full bg-gradient-to-r from-purple-500 to-fuchsia-500 rounded-full transition-all duration-75"
                 style={{
-                  width: `${(currentFrame / activeTotalFrames) * 100}%`,
+                  width: `${
+                    activeTotalFrames > 0
+                      ? (currentFrame / activeTotalFrames) * 100
+                      : 0
+                  }%`,
                 }}
               />
             </div>
-            <div className="flex items-center justify-between">
+
+            <span
+              className={`${
+                isFullscreenPreview ? "inline" : "lg:hidden inline"
+              } text-[10px] font-mono font-medium text-slate-300 flex-shrink-0`}
+            >
+              {formatTime(currentFrame / fps)} /{" "}
+              {formatTime(activeTotalFrames / fps)}
+            </span>
+
+            {/* Mobile Preview Utility Controls: IG Safe-Zone, GPU Info, Fullscreen */}
+            {!isFullscreenPreview && (
+              <div className="lg:hidden flex items-center gap-1.5 flex-shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setShowInstagramOverlay(!showInstagramOverlay)}
+                  title="Toggle Instagram Safe-Zone Overlay"
+                  aria-label="Toggle Instagram Safe-Zone Overlay"
+                  className={`p-2 rounded-xl border transition-colors cursor-pointer ${
+                    showInstagramOverlay
+                      ? "border-pink-400 bg-pink-500 text-white"
+                      : "border-white/15 bg-white/10 text-white/85 hover:bg-white/20"
+                  }`}
+                >
+                  {showInstagramOverlay ? (
+                    <EyeOff className="w-3.5 h-3.5" />
+                  ) : (
+                    <Eye className="w-3.5 h-3.5" />
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setShowMobileGpuNotice(true)}
+                  title="Mobile GPU preview info"
+                  aria-label="Mobile GPU preview info"
+                  className="p-2 rounded-xl border border-white/15 bg-white/10 text-white/85 hover:bg-white/20 cursor-pointer"
+                >
+                  <Cpu className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+
+            {/* Desktop Playback Row (lg+ — Untouched) */}
+            {!isFullscreenPreview && (
+              <div className="hidden lg:flex w-full items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={togglePlayPause}
+                    className="w-9 h-9 rounded-full bg-white hover:bg-purple-50 flex items-center justify-center text-slate-700 hover:text-purple-700 shadow-sm border border-slate-200 transition-colors cursor-pointer"
+                  >
+                    {isPlaying ? (
+                      <Pause className="w-4 h-4 fill-current" />
+                    ) : (
+                      <Play className="w-4 h-4 fill-current ml-0.5" />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleOpenFullscreen}
+                    title="Full-screen preview"
+                    className="w-9 h-9 rounded-full bg-white hover:bg-purple-50 flex items-center justify-center text-slate-600 hover:text-purple-700 shadow-sm border border-slate-200 transition-colors cursor-pointer"
+                  >
+                    <Maximize2 className="w-4 h-4" />
+                  </button>
+                </div>
+                <span className="text-xs font-mono font-medium text-slate-500">
+                  {formatTime(currentFrame / fps)} /{" "}
+                  {formatTime(activeTotalFrames / fps)}
+                </span>
+              </div>
+            )}
+          </div>
+
+          {isFullscreenPreview && isMobileViewport && (
+            <p className="mt-2 text-[10px] text-slate-400 text-center px-4">
+              Live mobile GPU preview may stutter slightly &bull; Exported MP4
+              plays smoothly at 30fps.
+            </p>
+          )}
+        </div>
+
+        {/* MOBILE PREVIEW TAB BOTTOM BAR: Save Draft + Export MP4 (< lg only, hidden in fullscreen) */}
+        {!isFullscreenPreview && (
+          <div className="lg:hidden w-full flex-shrink-0 bg-white/95 backdrop-blur-md border-t border-slate-200 px-3 pt-2.5 pb-[max(0.7rem,env(safe-area-inset-bottom))] shadow-[0_-4px_15px_rgba(0,0,0,0.12)] flex flex-col gap-2">
+            {resolution !== "1080p" && (
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5 text-[10.5px] font-medium text-amber-900">
+                <span>
+                  <strong>{resolution.toUpperCase()}</strong> uses high mobile
+                  RAM. 1080p is recommended.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setResolution("1080p")}
+                  className="px-2 py-0.5 rounded-lg bg-amber-600 text-white text-[10px] font-bold flex-shrink-0 cursor-pointer"
+                >
+                  1080p
+                </button>
+              </div>
+            )}
+
+            {creditStatusStrip}
+
+            <div className="flex items-center gap-2">
               <button
-                onClick={togglePlayPause}
-                className="w-8 h-8 lg:w-9 lg:h-9 rounded-full bg-white/10 lg:bg-white hover:bg-white/20 lg:hover:bg-slate-50 flex items-center justify-center text-white lg:text-slate-700 backdrop-blur lg:shadow-sm lg:border lg:border-slate-200 transition-colors cursor-pointer"
+                type="button"
+                onClick={handleOpenSaveDraft}
+                disabled={isExporting || isSavingDraft || isLoadingDraft}
+                title={
+                  canUseDrafts
+                    ? "Save project to cloud drafts"
+                    : "Pro feature — Save up to 2 cloud drafts"
+                }
+                className="flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-800 px-3.5 py-3 text-[11px] font-bold shadow-xs transition-colors disabled:opacity-50 cursor-pointer whitespace-nowrap"
               >
-                {isPlaying ? (
-                  <Pause className="w-4 h-4 fill-white lg:fill-slate-700" />
+                {!canUseDrafts ? (
+                  <Crown className="w-3.5 h-3.5 text-amber-500 fill-amber-400" />
                 ) : (
-                  <Play className="w-4 h-4 fill-white lg:fill-slate-700 ml-0.5" />
+                  <Save className="w-3.5 h-3.5 text-purple-600" />
+                )}
+                <span>{activeDraftId ? "Update" : "Save Draft"}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleExportButtonClick}
+                disabled={
+                  isExporting ||
+                  checkingExportAccess ||
+                  isLoadingDraft ||
+                  committedPhotos.length === 0
+                }
+                className="flex-1 flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-purple-600 via-violet-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white py-3 text-[11px] font-bold shadow-md shadow-purple-600/25 disabled:opacity-50 cursor-pointer transition-all"
+              >
+                {checkingExportAccess ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" /> Checking
+                    plan...
+                  </>
+                ) : (
+                  <>
+                    <Download className="w-3.5 h-3.5" />{" "}
+                    {isExporting ? "Exporting..." : "Export MP4"}
+                  </>
                 )}
               </button>
-              <span className="text-[11px] lg:text-xs font-mono font-medium text-slate-300 lg:text-slate-500">
-                {formatTime(currentFrame / fps)} /{" "}
-                {formatTime(activeTotalFrames / fps)}
-              </span>
             </div>
           </div>
-        </div>
+        )}
       </main>
 
-      <aside className="order-2 lg:order-1 h-[52dvh] lg:h-full w-full lg:w-[480px] flex flex-col bg-white shadow-[0_-10px_40px_rgba(0,0,0,0.2)] rounded-t-[2rem] lg:rounded-none relative z-20 overflow-hidden">
-        {/* z-40 ensures UserAccountMenu dropdown always sits cleanly above MediaSlotGrid labels */}
-        <div className="sticky top-0 z-40 bg-white/95 backdrop-blur border-b border-slate-100 pt-3 pb-3 px-4 lg:px-6 space-y-4">
-          <div className="w-full flex justify-center pb-1 lg:hidden">
-            <div className="w-12 h-1 bg-slate-200 rounded-full" />
-          </div>
-          <div className="flex items-center justify-between">
+      {/* EDIT PANEL (Full Tab on Mobile when mobileView === "edit" | Permanent 480px Left Sidebar on Desktop lg+) */}
+      <aside
+        className={`${
+          mobileView === "edit" ? "flex" : "hidden lg:flex"
+        } order-2 lg:order-1 flex-1 min-h-0 lg:flex-none lg:h-full w-full lg:w-[480px] flex-col bg-white lg:shadow-[0_-10px_40px_rgba(0,0,0,0.22)] relative z-20 overflow-hidden`}
+      >
+        {/* Sticky Top Controls Header */}
+        <div className="sticky top-0 z-40 bg-white/95 backdrop-blur border-b border-slate-200/80 lg:border-slate-100 pt-1 lg:pt-3 pb-0 lg:pb-3 px-3.5 sm:px-4 lg:px-6 lg:space-y-4">
+          {/* Desktop Header Row (lg+ — Untouched) */}
+          <div className="hidden lg:flex items-center justify-between">
             <div className="flex items-center gap-2 min-w-0">
               <Link
                 href={backHref}
@@ -1725,7 +2495,7 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
               >
                 <ArrowLeft className="w-4 h-4" />
               </Link>
-              <h1 className="text-base lg:text-xl font-black tracking-tight text-slate-950 truncate">
+              <h1 className="text-xl font-black tracking-tight text-slate-950 truncate">
                 {title}
               </h1>
             </div>
@@ -1735,7 +2505,7 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
                 type="button"
                 onClick={() => setShowTourReplay(true)}
                 title="Quick guide"
-                className="p-1.5 rounded-full border border-slate-200 bg-slate-50 text-slate-500 hover:text-amber-600 hover:border-amber-200 transition-colors cursor-pointer"
+                className="p-1.5 rounded-full border border-slate-200 bg-slate-50 text-slate-500 hover:text-purple-600 hover:border-purple-200 transition-colors cursor-pointer"
               >
                 <HelpCircle className="w-3.5 h-3.5" />
               </button>
@@ -1743,29 +2513,75 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
                 <select
                   value={resolution}
                   onChange={(e) => setResolution(e.target.value as any)}
-                  className="appearance-none rounded-full border border-slate-200 bg-slate-50 px-3.5 py-1.5 text-[11px] font-bold text-slate-700 outline-none focus:ring-2 focus:ring-amber-500/20 cursor-pointer pr-7"
+                  className="appearance-none rounded-full border border-purple-200/80 bg-purple-50/70 px-3.5 py-1.5 text-[11px] font-bold text-purple-900 outline-none focus:ring-2 focus:ring-purple-500/20 cursor-pointer pr-7"
                 >
                   <option value="1080p">1080p</option>
                   <option value="2k">2K</option>
                   <option value="4k">4K</option>
                 </select>
-                <Settings2 className="w-3 h-3 text-slate-400 absolute right-2.5 top-2 pointer-events-none" />
+                <Settings2 className="w-3 h-3 text-purple-500 absolute right-2.5 top-2 pointer-events-none" />
               </div>
             </div>
           </div>
 
-          <div className="flex p-1 bg-slate-100 rounded-xl">
+          {/* Mobile Clean Underline Sub-Tabs (< lg) */}
+          <div className="lg:hidden flex items-center gap-2">
             <button
+              type="button"
               onClick={() => setActiveTab("media")}
-              className={`flex-1 py-1.5 text-xs font-bold rounded-lg transition-all ${activeTab === "media" ? "bg-white text-amber-700 shadow-sm" : "text-slate-500 hover:text-slate-700"}`}
+              className={`flex-1 py-2.5 text-xs font-bold border-b-2 transition-colors flex items-center justify-center gap-1.5 cursor-pointer ${
+                activeTab === "media"
+                  ? "border-purple-600 text-purple-700"
+                  : "border-transparent text-slate-500 hover:text-slate-700"
+              }`}
+            >
+              <span>Media &amp; Layers</span>
+              <span
+                className={`px-1.5 py-0.5 rounded-full text-[9.5px] font-extrabold ${
+                  uploadedCount >= maxSlots
+                    ? "bg-emerald-100 text-emerald-700"
+                    : activeTab === "media"
+                      ? "bg-purple-100 text-purple-700"
+                      : "bg-slate-100 text-slate-500"
+                }`}
+              >
+                {uploadedCount}/{maxSlots}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (requireAuth()) setActiveTab("branding");
+              }}
+              className={`flex-1 py-2.5 text-xs font-bold border-b-2 transition-colors flex items-center justify-center gap-1.5 cursor-pointer ${
+                activeTab === "branding"
+                  ? "border-purple-600 text-purple-700"
+                  : "border-transparent text-slate-500 hover:text-slate-700"
+              }`}
+            >
+              <span>Brand Outro</span>
+              {isOutroEnabled && (
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
+              )}
+            </button>
+          </div>
+
+          {/* Desktop Pill Sub-Tabs (lg+ — Untouched) */}
+          <div className="hidden lg:flex p-1 bg-slate-100 rounded-xl">
+            <button
+              type="button"
+              onClick={() => setActiveTab("media")}
+              className={`flex-1 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer ${activeTab === "media" ? "bg-white text-purple-700 shadow-xs" : "text-slate-500 hover:text-slate-700"}`}
             >
               Media &amp; Layers
             </button>
             <button
+              type="button"
               onClick={() => {
                 if (requireAuth()) setActiveTab("branding");
               }}
-              className={`flex-1 py-1.5 text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-1.5 ${activeTab === "branding" ? "bg-white text-amber-700 shadow-sm" : "text-slate-500 hover:text-slate-700"}`}
+              className={`flex-1 py-1.5 text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer ${activeTab === "branding" ? "bg-white text-purple-700 shadow-xs" : "text-slate-500 hover:text-slate-700"}`}
             >
               Brand Outro
               {isOutroEnabled && (
@@ -1775,7 +2591,8 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto w-full pb-44 lg:pb-48 px-4 lg:px-6 pt-4 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
+        {/* Scrollable Sheet Content */}
+        <div className="flex-1 overflow-y-auto w-full pb-28 lg:pb-44 px-3.5 sm:px-4 lg:px-6 pt-3.5 lg:pt-4 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
           {activeDraftId && (
             <div className="mb-3 flex items-center justify-between gap-2 rounded-xl border border-indigo-200 bg-indigo-50/80 px-3 py-2 text-[11px] font-semibold text-indigo-900">
               <span className="flex items-center gap-1.5 truncate">
@@ -1807,23 +2624,42 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
           )}
 
           {activeTab === "media" && (
-            <div className="space-y-4 animate-in fade-in duration-200">
-              <div className="flex gap-2 overflow-x-auto pb-1 [&::-webkit-scrollbar]:hidden">
-                <input
-                  type="file"
-                  ref={fileInputRef}
-                  onChange={handlePhotoUpload}
-                  multiple
-                  accept={accept}
-                  className="hidden"
-                />
+            <div className="space-y-3 animate-in fade-in duration-200">
+              <input
+                type="file"
+                ref={fileInputRef}
+                onChange={handlePhotoUpload}
+                multiple
+                accept={accept}
+                className="hidden"
+              />
+
+              {/* Mobile Full-Width Batch Upload Bar (< lg) */}
+              <div className="lg:hidden flex items-center gap-2">
                 <button
+                  type="button"
                   onClick={() => {
                     if (requireAuth()) fileInputRef.current?.click();
                   }}
-                  className="flex-shrink-0 flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 py-1.5 px-3.5 text-[11px] font-bold text-amber-700 hover:bg-amber-100 cursor-pointer whitespace-nowrap"
+                  className="flex-1 flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-purple-50 via-indigo-50 to-violet-50 hover:from-purple-100 hover:to-indigo-100 border border-purple-200/90 active:scale-[0.98] text-purple-900 py-2.5 px-4 text-xs font-black shadow-xs cursor-pointer"
                 >
-                  <UploadCloud className="w-3.5 h-3.5" />{" "}
+                  <UploadCloud className="w-4 h-4 text-purple-600" />
+                  {uploadedCount === 0
+                    ? `Select ${mediaType === "videos" ? "Clips" : "Photos"} (${maxSlots} slots)`
+                    : `Add More ${mediaType === "videos" ? "Clips" : "Photos"}`}
+                </button>
+              </div>
+
+              {/* Desktop Action Pill Strip (lg+ — Untouched) */}
+              <div className="hidden lg:flex gap-2 overflow-x-auto pb-1 [&::-webkit-scrollbar]:hidden">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (requireAuth()) fileInputRef.current?.click();
+                  }}
+                  className="flex-shrink-0 flex items-center gap-1.5 rounded-full border border-purple-200 bg-purple-50 py-1.5 px-3.5 text-[11px] font-bold text-purple-800 hover:bg-purple-100 cursor-pointer whitespace-nowrap"
+                >
+                  <UploadCloud className="w-3.5 h-3.5 text-purple-600" />{" "}
                   {mediaType === "videos" ? "Add Clips" : "Add Photos"}
                 </button>
                 <SlotCounterPill
@@ -1833,16 +2669,17 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
                 />
 
                 <div className="flex-shrink-0 flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 py-1.5 px-3.5 text-[11px] font-bold text-slate-700 whitespace-nowrap">
-                  <Music className="w-3.5 h-3.5 text-amber-600" /> {audioName}
+                  <Music className="w-3.5 h-3.5 text-purple-600" /> {audioName}
                 </div>
                 <button
+                  type="button"
                   onClick={() => setShowInstagramOverlay(!showInstagramOverlay)}
-                  className={`flex-shrink-0 flex items-center gap-1.5 rounded-full border py-1.5 px-3.5 text-[11px] font-bold whitespace-nowrap cursor-pointer ${showInstagramOverlay ? "border-pink-300 bg-pink-500 text-white" : "border-slate-200 bg-slate-50 text-slate-700"}`}
+                  className={`flex-shrink-0 flex items-center gap-1.5 rounded-full border py-1.5 px-3.5 text-[11px] font-bold whitespace-nowrap cursor-pointer ${showInstagramOverlay ? "border-purple-500 bg-purple-600 text-white" : "border-slate-200 bg-slate-50 text-slate-700"}`}
                 >
                   {showInstagramOverlay ? (
                     <EyeOff className="w-3.5 h-3.5" />
                   ) : (
-                    <Eye className="w-3.5 h-3.5 text-pink-500" />
+                    <Eye className="w-3.5 h-3.5 text-purple-600" />
                   )}{" "}
                   IG UI
                 </button>
@@ -1862,13 +2699,14 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
                 </div>
               )}
 
+              {/* Desktop inline update & empty-slot prompts (lg+ — Untouched) */}
               {hasUnappliedChanges && !showEmptySlotPrompt && (
-                <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50/90 px-3 py-2 text-[11px] font-semibold text-amber-900">
-                  <span>Order or media updated — tap Preview to render</span>
+                <div className="hidden lg:flex items-center justify-between gap-2 rounded-xl border border-purple-200 bg-purple-50/90 px-3 py-2 text-[11px] font-semibold text-purple-950">
+                  <span>Media updated — tap Preview to render</span>
                   <button
                     type="button"
                     onClick={handlePreviewButtonClick}
-                    className="flex-shrink-0 px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[10px] font-bold cursor-pointer"
+                    className="flex-shrink-0 px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-[10px] font-bold cursor-pointer"
                   >
                     Preview
                   </button>
@@ -1876,7 +2714,7 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
               )}
 
               {showEmptySlotPrompt && (
-                <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 space-y-2.5 shadow-sm">
+                <div className="hidden lg:block rounded-xl border border-purple-300 bg-purple-50 p-3 space-y-2.5 shadow-xs">
                   <p className="text-[11px] font-bold text-slate-800 leading-snug">
                     {emptyCount} {emptyCount === 1 ? "slot is" : "slots are"}{" "}
                     still empty — repeat your {uploadedCount} uploaded{" "}
@@ -1887,14 +2725,14 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
                     <button
                       type="button"
                       onClick={() => applyPreview(true)}
-                      className="flex-1 py-2 px-3 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-bold cursor-pointer transition-colors"
+                      className="flex-1 py-2.5 px-3 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-[11px] font-bold cursor-pointer transition-colors"
                     >
                       Repeat My {mediaType === "videos" ? "Clips" : "Photos"}
                     </button>
                     <button
                       type="button"
                       onClick={() => applyPreview(false)}
-                      className="flex-1 py-2 px-3 rounded-lg bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-[11px] font-bold cursor-pointer transition-colors"
+                      className="flex-1 py-2.5 px-3 rounded-lg bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-[11px] font-bold cursor-pointer transition-colors"
                     >
                       Use Samples
                     </button>
@@ -1916,16 +2754,117 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
                 outroLogoUrl={outroData.logoUrl}
                 onOpenOutroTab={handleOpenOutroFromGrid}
               />
+
+              {uploadedCount > 0 && (
+                <p className="lg:hidden text-[10px] text-center text-slate-400 pt-1">
+                  Tap <strong>Crop</strong> or <strong>Edit</strong> on any
+                  uploaded photo to adjust framing, replace, or reorder.
+                </p>
+              )}
             </div>
           )}
 
           {activeTab === "branding" && (
-            <div className="space-y-6 animate-in fade-in duration-200">
+            <div className="space-y-5 animate-in fade-in duration-200">
+              {/* Mobile Quick Shortcut to Inspect Outro in Preview Tab */}
+              {isOutroEnabled && (
+                <button
+                  type="button"
+                  onClick={handleMobilePreviewOutro}
+                  className="lg:hidden w-full flex items-center justify-between gap-2 rounded-2xl bg-slate-900 active:bg-slate-800 text-white px-4 py-2.5 text-xs font-bold shadow-sm cursor-pointer"
+                >
+                  <span className="flex items-center gap-2">
+                    <Play className="w-3.5 h-3.5 fill-purple-400 text-purple-400" />
+                    Check Outro in Preview
+                  </span>
+                  <ArrowRight className="w-3.5 h-3.5 text-purple-300" />
+                </button>
+              )}
+
+              {/* Pro Auto-Remember Brand Outro Bar */}
+              {canUseDrafts ? (
+                <div className="rounded-2xl border border-purple-200/80 bg-gradient-to-r from-purple-50/80 via-white to-indigo-50/70 p-3.5 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-black text-slate-900">
+                      <Crown className="w-3.5 h-3.5 text-amber-500 fill-amber-400" />
+                      Saved Brand Profile
+                    </span>
+                    {brandOutroStatus ? (
+                      <span className="text-[10px] font-bold text-emerald-700">
+                        {brandOutroStatus}
+                      </span>
+                    ) : savedBrandOutro ? (
+                      <span className="text-[10px] font-semibold text-slate-500 truncate max-w-[140px]">
+                        {savedBrandOutro.socialHandle || "Brand Ready"}
+                      </span>
+                    ) : null}
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    {savedBrandOutro && (
+                      <button
+                        type="button"
+                        onClick={handleApplySavedBrand}
+                        className="flex-1 py-2 px-3 rounded-xl bg-slate-900 hover:bg-purple-700 text-white text-[11px] font-bold transition-colors cursor-pointer"
+                      >
+                        Apply Saved Brand
+                      </button>
+                    )}
+
+                    {isOutroEnabled && (
+                      <button
+                        type="button"
+                        onClick={() => void handleSaveDefaultBrand()}
+                        className="flex-1 py-2 px-3 rounded-xl bg-white hover:bg-purple-50 border border-purple-200 text-purple-900 text-[11px] font-bold transition-colors cursor-pointer"
+                      >
+                        {savedBrandOutro
+                          ? "Update Saved Brand"
+                          : "Save as My Brand"}
+                      </button>
+                    )}
+
+                    {savedBrandOutro && (
+                      <button
+                        type="button"
+                        onClick={handleClearSavedBrand}
+                        title="Clear saved brand"
+                        className="p-2 rounded-xl border border-slate-200 bg-white hover:bg-red-50 hover:border-red-200 text-slate-400 hover:text-red-600 transition-colors cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+
+                  {!savedBrandOutro && !isOutroEnabled && (
+                    <p className="text-[10px] text-slate-500">
+                      Pick an outro style below to save your logo &amp; contact
+                      info for 1-click reuse on future reels.
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setUpgradeModal({ isOpen: true, reason: "upgrade" })
+                  }
+                  className="w-full flex items-center justify-between gap-2 rounded-2xl border border-amber-200/80 bg-amber-50/60 hover:bg-amber-50 px-3.5 py-2.5 text-left transition-colors cursor-pointer"
+                >
+                  <span className="flex items-center gap-2 text-[11px] font-bold text-amber-900">
+                    <Crown className="w-3.5 h-3.5 text-amber-500 fill-amber-400 flex-shrink-0" />
+                    Auto-Remember Brand Logo &amp; Outro
+                  </span>
+                  <span className="px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[9px] font-black uppercase flex-shrink-0">
+                    Pro
+                  </span>
+                </button>
+              )}
+
               <div className="space-y-2">
                 <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider flex items-center justify-between">
                   <span>Outro Card Layout</span>
                   {isOutroEnabled && (
-                    <span className="text-[9px] text-amber-500 bg-amber-50 px-1.5 rounded">
+                    <span className="text-[9px] text-purple-600 bg-purple-50 px-1.5 rounded">
                       + 5 SEC
                     </span>
                   )}
@@ -1936,15 +2875,18 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
                     const isNone = style.id === "none";
                     return (
                       <button
+                        type="button"
                         key={style.id}
                         onClick={() => {
                           setOutroData((prev) => ({
                             ...prev,
                             styleType: style.id,
                           }));
-                          if (!isNone) ensureOutroVisible(40);
+                          if (!isNone && !isMobileViewport) {
+                            ensureOutroVisible(40);
+                          }
                         }}
-                        className={`flex-grow py-2 px-3 text-[11px] font-bold rounded-xl border transition-all cursor-pointer whitespace-nowrap text-center ${isSelected ? (isNone ? "bg-red-50 text-red-600 border-red-200 shadow-sm" : "bg-amber-600 text-white border-amber-600 shadow-md") : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"}`}
+                        className={`flex-grow py-2 px-3 text-[11px] font-bold rounded-xl border transition-all cursor-pointer whitespace-nowrap text-center ${isSelected ? (isNone ? "bg-red-50 text-red-600 border-red-200 shadow-xs" : "bg-purple-600 text-white border-purple-600 shadow-md") : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"}`}
                       >
                         {style.label}
                       </button>
@@ -1955,8 +2897,8 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
 
               {isOutroEnabled && (
                 <div className="space-y-6 animate-in slide-in-from-bottom-4 duration-300">
-                  <div className="p-4 bg-amber-50/50 border border-amber-100 rounded-2xl space-y-4">
-                    <div className="flex items-center gap-1.5 text-xs font-bold text-amber-700">
+                  <div className="p-4 bg-purple-50/50 border border-purple-100 rounded-2xl space-y-4">
+                    <div className="flex items-center gap-1.5 text-xs font-bold text-purple-700">
                       <Sparkles className="w-3.5 h-3.5" /> Animation FX
                     </div>
 
@@ -1972,9 +2914,9 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
                               ...prev,
                               transitionType: e.target.value as any,
                             }));
-                            forcePreviewTransition();
+                            if (!isMobileViewport) forcePreviewTransition();
                           }}
-                          className="w-full text-[11px] font-bold py-1.5 px-2 rounded-lg border border-slate-200 cursor-pointer"
+                          className="w-full text-[11px] font-bold py-1.5 px-2 rounded-lg border border-slate-200 bg-white cursor-pointer"
                         >
                           <option value="cut">Instant Cut</option>
                           <option value="fade">Smooth Fade</option>
@@ -1994,9 +2936,9 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
                               ...prev,
                               logoAnim: e.target.value as any,
                             }));
-                            ensureOutroVisible();
+                            if (!isMobileViewport) ensureOutroVisible();
                           }}
-                          className="w-full text-[11px] font-bold py-1.5 px-2 rounded-lg border border-slate-200 cursor-pointer"
+                          className="w-full text-[11px] font-bold py-1.5 px-2 rounded-lg border border-slate-200 bg-white cursor-pointer"
                         >
                           <option value="spring">Spring Bounce</option>
                           <option value="drop">Drop In</option>
@@ -2015,9 +2957,9 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
                               ...prev,
                               textAnim: e.target.value as any,
                             }));
-                            ensureOutroVisible(60);
+                            if (!isMobileViewport) ensureOutroVisible(60);
                           }}
-                          className="w-full text-[11px] font-bold py-1.5 px-2 rounded-lg border border-slate-200 cursor-pointer"
+                          className="w-full text-[11px] font-bold py-1.5 px-2 rounded-lg border border-slate-200 bg-white cursor-pointer"
                         >
                           <option value="slideUp">Slide Up Fade</option>
                           <option value="scale">Scale In</option>
@@ -2038,20 +2980,20 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
                               ...prev,
                               animSpeed: Number(e.target.value),
                             }));
-                            ensureOutroVisible(60);
+                            if (!isMobileViewport) ensureOutroVisible(60);
                           }}
-                          className="w-full accent-amber-600 mt-1 cursor-pointer"
+                          className="w-full accent-purple-600 mt-1 cursor-pointer"
                         />
                       </div>
                     </div>
 
-                    <div className="pt-3 border-t border-amber-100/80 space-y-3">
+                    <div className="pt-3 border-t border-purple-100/80 space-y-3">
                       <div className="space-y-1">
                         <div className="flex items-center justify-between">
                           <label className="text-[9px] font-bold text-slate-600 uppercase">
                             Logo Size
                           </label>
-                          <span className="text-[9px] font-bold text-amber-700 bg-white px-1.5 py-0.5 rounded border border-amber-100">
+                          <span className="text-[9px] font-bold text-purple-700 bg-white px-1.5 py-0.5 rounded border border-purple-100">
                             {Math.round(outroData.logoScaleMultiplier * 100)}%
                           </span>
                         </div>
@@ -2066,9 +3008,9 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
                               ...prev,
                               logoScaleMultiplier: Number(e.target.value),
                             }));
-                            ensureOutroVisible(60);
+                            if (!isMobileViewport) ensureOutroVisible(60);
                           }}
-                          className="w-full accent-amber-600 cursor-pointer"
+                          className="w-full accent-purple-600 cursor-pointer"
                         />
                       </div>
 
@@ -2091,11 +3033,11 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
                                     ...prev,
                                     logoOffsetY: preset.val,
                                   }));
-                                  ensureOutroVisible(60);
+                                  if (!isMobileViewport) ensureOutroVisible(60);
                                 }}
                                 className={`px-1.5 py-0.5 rounded text-[9px] font-bold border cursor-pointer ${
                                   outroData.logoOffsetY === preset.val
-                                    ? "bg-amber-600 text-white border-amber-600"
+                                    ? "bg-purple-600 text-white border-purple-600"
                                     : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
                                 }`}
                               >
@@ -2115,9 +3057,9 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
                               ...prev,
                               logoOffsetY: Number(e.target.value),
                             }));
-                            ensureOutroVisible(60);
+                            if (!isMobileViewport) ensureOutroVisible(60);
                           }}
-                          className="w-full accent-amber-600 cursor-pointer"
+                          className="w-full accent-purple-600 cursor-pointer"
                         />
                       </div>
 
@@ -2127,7 +3069,7 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
                             <label className="text-[9px] font-bold text-slate-600 uppercase">
                               Background Dim
                             </label>
-                            <span className="text-[9px] font-bold text-amber-700 bg-white px-1.5 py-0.5 rounded border border-amber-100">
+                            <span className="text-[9px] font-bold text-purple-700 bg-white px-1.5 py-0.5 rounded border border-purple-100">
                               {Math.round(outroData.bgDimOpacity * 100)}%
                             </span>
                           </div>
@@ -2142,9 +3084,9 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
                                 ...prev,
                                 bgDimOpacity: Number(e.target.value),
                               }));
-                              ensureOutroVisible(60);
+                              if (!isMobileViewport) ensureOutroVisible(60);
                             }}
-                            className="w-full accent-amber-600 cursor-pointer"
+                            className="w-full accent-purple-600 cursor-pointer"
                           />
                         </div>
                       )}
@@ -2167,7 +3109,7 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
                       />
                       <div
                         onClick={() => logoInputRef.current?.click()}
-                        className="aspect-square w-full rounded-2xl border-2 border-dashed border-slate-300 bg-white hover:border-amber-400 hover:bg-amber-50 transition-colors flex flex-col items-center justify-center gap-1 cursor-pointer overflow-hidden relative p-2"
+                        className="aspect-square max-h-44 w-full rounded-2xl border-2 border-dashed border-slate-300 bg-white hover:border-purple-400 hover:bg-purple-50 transition-colors flex flex-col items-center justify-center gap-1 cursor-pointer overflow-hidden relative p-2"
                       >
                         {outroData.logoUrl ? (
                           <img
@@ -2200,7 +3142,7 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
                         />
                         <div
                           onClick={() => bgInputRef.current?.click()}
-                          className="aspect-square w-full rounded-2xl border-2 border-dashed border-slate-300 bg-white hover:border-amber-400 hover:bg-amber-50 transition-colors flex flex-col items-center justify-center gap-1 cursor-pointer overflow-hidden relative"
+                          className="aspect-square max-h-44 w-full rounded-2xl border-2 border-dashed border-slate-300 bg-white hover:border-purple-400 hover:bg-purple-50 transition-colors flex flex-col items-center justify-center gap-1 cursor-pointer overflow-hidden relative"
                         >
                           {outroData.bgUrl ? (
                             <img
@@ -2225,7 +3167,7 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
                         <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
                           Background Color
                         </label>
-                        <div className="aspect-square w-full rounded-2xl border-2 border-slate-200 bg-white flex flex-col items-center justify-center gap-2 overflow-hidden relative p-4">
+                        <div className="aspect-square max-h-44 w-full rounded-2xl border-2 border-slate-200 bg-white flex flex-col items-center justify-center gap-2 overflow-hidden relative p-4">
                           <input
                             type="color"
                             value={outroData.customBgColor}
@@ -2234,7 +3176,7 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
                                 ...prev,
                                 customBgColor: e.target.value,
                               }));
-                              ensureOutroVisible();
+                              if (!isMobileViewport) ensureOutroVisible();
                             }}
                             className="w-12 h-12 rounded cursor-pointer border-0 p-0 bg-transparent"
                           />
@@ -2250,18 +3192,19 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
                         <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
                           Select Gradient
                         </label>
-                        <div className="aspect-square w-full rounded-2xl border-2 border-slate-200 bg-white flex flex-wrap content-center justify-center gap-2 overflow-hidden relative p-3">
+                        <div className="aspect-square max-h-44 w-full rounded-2xl border-2 border-slate-200 bg-white flex flex-wrap content-center justify-center gap-2 overflow-hidden relative p-3">
                           {PRESET_GRADIENTS.map((grad, i) => (
                             <button
+                              type="button"
                               key={i}
                               onClick={() => {
                                 setOutroData((prev) => ({
                                   ...prev,
                                   gradientIndex: i,
                                 }));
-                                ensureOutroVisible();
+                                if (!isMobileViewport) ensureOutroVisible();
                               }}
-                              className={`w-8 h-8 rounded-full border-2 transition-transform cursor-pointer ${outroData.gradientIndex === i ? "border-amber-600 scale-110" : "border-transparent scale-100"}`}
+                              className={`w-8 h-8 rounded-full border-2 transition-transform cursor-pointer ${outroData.gradientIndex === i ? "border-purple-600 scale-110" : "border-transparent scale-100"}`}
                               style={{ background: grad }}
                             />
                           ))}
@@ -2276,7 +3219,7 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
                         <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
                           Contact &amp; Address
                         </label>
-                        <span className="text-[9px] font-bold text-amber-500 bg-amber-50 px-1.5 rounded">
+                        <span className="text-[9px] font-bold text-purple-600 bg-purple-50 px-1.5 rounded">
                           {outroData.contactTextSize}px
                         </span>
                       </div>
@@ -2287,10 +3230,10 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
                             ...prev,
                             contactText: e.target.value,
                           }));
-                          ensureOutroVisible(60);
+                          if (!isMobileViewport) ensureOutroVisible(60);
                         }}
                         rows={2}
-                        className="w-full rounded-xl border border-slate-200 px-3.5 py-3 text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-amber-500/20 bg-slate-50 focus:bg-white transition-all"
+                        className="w-full rounded-xl border border-slate-200 px-3.5 py-3 text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-purple-500/20 bg-slate-50 focus:bg-white transition-all"
                         placeholder="123 Business Road, Suite 100&#10;Hyderabad, TG 500034"
                       />
                       <input
@@ -2303,9 +3246,9 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
                             ...prev,
                             contactTextSize: Number(e.target.value),
                           }));
-                          ensureOutroVisible(60);
+                          if (!isMobileViewport) ensureOutroVisible(60);
                         }}
-                        className="w-full accent-amber-600 cursor-pointer mt-1"
+                        className="w-full accent-purple-600 cursor-pointer mt-1"
                       />
                     </div>
 
@@ -2314,7 +3257,7 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
                         <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
                           Social Handle
                         </label>
-                        <span className="text-[9px] font-bold text-amber-500 bg-amber-50 px-1.5 rounded">
+                        <span className="text-[9px] font-bold text-purple-600 bg-purple-50 px-1.5 rounded">
                           {outroData.socialTextSize}px
                         </span>
                       </div>
@@ -2326,9 +3269,9 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
                             ...prev,
                             socialHandle: e.target.value,
                           }));
-                          ensureOutroVisible(60);
+                          if (!isMobileViewport) ensureOutroVisible(60);
                         }}
-                        className="w-full rounded-xl border border-slate-200 px-3.5 py-3 text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-amber-500/20 bg-slate-50 focus:bg-white transition-all"
+                        className="w-full rounded-xl border border-slate-200 px-3.5 py-3 text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-purple-500/20 bg-slate-50 focus:bg-white transition-all"
                         placeholder="@yourbrand"
                       />
                       <input
@@ -2341,9 +3284,9 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
                             ...prev,
                             socialTextSize: Number(e.target.value),
                           }));
-                          ensureOutroVisible(60);
+                          if (!isMobileViewport) ensureOutroVisible(60);
                         }}
-                        className="w-full accent-amber-600 cursor-pointer mt-1"
+                        className="w-full accent-purple-600 cursor-pointer mt-1"
                       />
                     </div>
                   </div>
@@ -2353,79 +3296,17 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
           )}
         </div>
 
-        <div className="absolute bottom-0 left-0 w-full bg-white/95 backdrop-blur-md border-t border-slate-200 p-3 lg:p-4 shadow-[0_-4px_15px_rgba(0,0,0,0.05)] flex flex-col gap-2 z-30">
-          {/* Persistent Credit Status Strip for signed-in non-admin users */}
-          {user && profile && !isAdmin && (
-            <div
-              className={`flex items-center justify-between gap-2 rounded-xl px-3 py-1.5 text-[11px] font-bold border ${
-                cleanCredits > 0
-                  ? "bg-emerald-50/80 border-emerald-200/80 text-emerald-800"
-                  : watermarkedCredits > 0
-                    ? "bg-amber-50 border-amber-200 text-amber-900"
-                    : "bg-red-50 border-red-200 text-red-700"
-              }`}
-            >
-              {cleanCredits > 0 ? (
-                <>
-                  <span className="flex items-center gap-1.5 truncate">
-                    <Sparkles className="w-3.5 h-3.5 text-emerald-600 flex-shrink-0" />
-                    <span className="truncate">
-                      {cleanCredits} watermark-free{" "}
-                      {cleanCredits === 1 ? "export" : "exports"} left
-                    </span>
-                  </span>
-                  {watermarkedCredits > 0 && (
-                    <span className="text-[10px] font-semibold text-emerald-700/80 flex-shrink-0">
-                      +{watermarkedCredits} WM
-                    </span>
-                  )}
-                </>
-              ) : watermarkedCredits > 0 ? (
-                <>
-                  <span className="flex items-center gap-1.5 truncate">
-                    <Info className="w-3.5 h-3.5 text-amber-600 flex-shrink-0" />
-                    <span className="truncate">
-                      Watermarked export &bull; {watermarkedCredits} left
-                    </span>
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setUpgradeModal({
-                        isOpen: true,
-                        reason: "remove_watermark",
-                      })
-                    }
-                    className="text-[10px] font-black text-amber-800 hover:text-amber-950 underline underline-offset-2 cursor-pointer flex-shrink-0"
-                  >
-                    Remove →
-                  </button>
-                </>
-              ) : (
-                <>
-                  <span className="flex items-center gap-1.5 truncate">
-                    <AlertCircle className="w-3.5 h-3.5 text-red-500 flex-shrink-0" />
-                    <span>0 exports left</span>
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setUpgradeModal({ isOpen: true, reason: "no_credits" })
-                    }
-                    className="text-[10px] font-black text-red-700 hover:text-red-900 underline underline-offset-2 cursor-pointer flex-shrink-0"
-                  >
-                    Top Up →
-                  </button>
-                </>
-              )}
-            </div>
-          )}
+        {/* Sticky Bottom Action Bar (Mobile Edit: Save Draft + Preview Video → | Desktop: Credit Strip + Save Draft + Export MP4) */}
+        <div className="absolute bottom-0 left-0 w-full bg-white/95 backdrop-blur-md border-t border-slate-200 px-3 pt-2.5 pb-[max(0.7rem,env(safe-area-inset-bottom))] lg:p-4 shadow-[0_-4px_15px_rgba(0,0,0,0.06)] flex flex-col gap-2 z-30">
+          {/* Desktop Credit Strip (Mobile shows credit strip on Preview tab above Export MP4) */}
+          <div className="hidden lg:block">{creditStatusStrip}</div>
 
+          {/* Desktop Preview Changes Pulse CTA (lg+ only) */}
           {hasUnappliedChanges && (
             <button
               type="button"
               onClick={handlePreviewButtonClick}
-              className="w-full flex items-center justify-center gap-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white py-2.5 text-[11px] font-bold shadow-md animate-pulse cursor-pointer"
+              className="hidden lg:flex w-full items-center justify-center gap-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white py-2.5 text-[11px] font-bold shadow-md animate-pulse cursor-pointer"
             >
               <RefreshCw className="w-3.5 h-3.5" /> Preview Changes
             </button>
@@ -2441,17 +3322,32 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
                   ? "Save project to cloud drafts"
                   : "Pro feature — Save up to 2 cloud drafts"
               }
-              className="flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-800 px-3.5 py-3.5 text-[11px] font-bold shadow-sm transition-colors disabled:opacity-50 cursor-pointer whitespace-nowrap"
+              className="flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-800 px-3 sm:px-3.5 py-3 lg:py-3.5 text-[11px] font-bold shadow-xs transition-colors disabled:opacity-50 cursor-pointer whitespace-nowrap"
             >
               {!canUseDrafts ? (
                 <Crown className="w-3.5 h-3.5 text-amber-500 fill-amber-400" />
               ) : (
-                <Save className="w-3.5 h-3.5 text-indigo-600" />
+                <Save className="w-3.5 h-3.5 text-purple-600" />
               )}
-              <span>{activeDraftId ? "Update Draft" : "Save Draft"}</span>
+              <span>{activeDraftId ? "Update" : "Save Draft"}</span>
             </button>
 
+            {/* Mobile Edit Tab Primary CTA: Preview Video → */}
             <button
+              type="button"
+              onClick={handleMobileGoToPreview}
+              disabled={isLoadingDraft}
+              className="lg:hidden flex-1 flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-purple-600 via-violet-600 to-indigo-600 active:scale-[0.99] text-white py-3 text-[11px] font-black shadow-md shadow-purple-600/25 disabled:opacity-50 cursor-pointer transition-all"
+            >
+              <span>
+                {hasUnappliedChanges ? "Preview Changes" : "Preview Video"}
+              </span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+
+            {/* Desktop Primary CTA: Export MP4 (lg+ — Untouched) */}
+            <button
+              type="button"
               onClick={handleExportButtonClick}
               disabled={
                 isExporting ||
@@ -2459,7 +3355,7 @@ export const PhotoPresetEditor: React.FC<PhotoPresetEditorProps> = ({
                 isLoadingDraft ||
                 committedPhotos.length === 0
               }
-              className={`flex-1 flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r ${exportGradient} text-white py-3.5 text-[11px] font-bold shadow-md disabled:opacity-50 cursor-pointer`}
+              className="hidden lg:flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-purple-600 via-violet-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white py-3.5 text-[11px] font-bold shadow-md shadow-purple-600/25 disabled:opacity-50 cursor-pointer transition-all"
             >
               {checkingExportAccess ? (
                 <>

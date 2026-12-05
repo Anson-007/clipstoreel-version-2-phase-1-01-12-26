@@ -1,24 +1,35 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { BrandLogo } from "../components/BrandLogo";
-import { StudioComingSoonModal } from "../components/StudioComingSoonModal";
+import { motion } from "framer-motion";
 import {
   ArrowRight,
   Sparkles,
   Camera,
   ChevronRight,
-  Compass,
-  Zap,
   Mail,
   Phone,
   MapPin,
   Loader2,
   TrendingUp,
+  Menu,
+  Crown,
+  FolderOpen,
+  Compass,
+  Zap,
+  Layers,
+  Clock,
+  LayoutGrid,
+  MessageCircle,
 } from "lucide-react";
+import { BrandLogo } from "../components/BrandLogo";
+import { StudioComingSoonModal } from "../components/StudioComingSoonModal";
+import { HomeProUpgradeDetector } from "../components/ProWelcomeCelebrationModal";
+import { IntelEraProductsModal } from "../components/IntelEraProductsModal";
 import {
+  ALL_TEMPLATES,
   FEATURED_TEMPLATES,
   TRENDING_TEMPLATES,
   TemplateItem,
@@ -26,16 +37,49 @@ import {
 import { applyLiveTemplateSettings } from "../data/templateCatalog";
 import { TemplateCard } from "../components/TemplateCard";
 import { UserAccountMenu } from "../components/UserAccountMenu";
+import {
+  HeroThemeSpotlight,
+  resolveSpotlightTemplates,
+} from "../components/HeroThemeSpotlight";
+import { HomeCategoryGrid } from "../components/HomeCategoryGrid";
+import { HowItWorksVideo } from "../components/HowItWorksVideo";
+import {
+  MobileNavDrawer,
+  MobileBottomNav,
+} from "../components/MobileNavigation";
 import { useTemplateCatalogSettings } from "../lib/backend/templateVisibility";
+import { useHomeConfig } from "../lib/backend/homeConfig";
+import { useAuth } from "../context/AuthContext";
+
+const HERO_FEATURES = [
+  { icon: Zap, line1: "AI-Powered", line2: "Editing" },
+  { icon: Layers, line1: "Trending", line2: "Templates" },
+  { icon: Clock, line1: "Instant", line2: "Reels (9:16)" },
+];
 
 export default function HomePage() {
   const router = useRouter();
+  const { profile } = useAuth();
   const [isNavigatingToStudio, setIsNavigatingToStudio] = useState(false);
   const [showStudioModal, setShowStudioModal] = useState(false);
-  const { settings: templateSettings } = useTemplateCatalogSettings();
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [showProductsModal, setShowProductsModal] = useState(false);
 
-  const handleGoToStudio = (e: React.MouseEvent) => {
-    e.preventDefault();
+  const { settings: templateSettings } = useTemplateCatalogSettings();
+  const {
+    spotlight,
+    categories: homeCategories,
+    loading: homeConfigLoading,
+  } = useHomeConfig();
+
+  const isAdmin = profile?.role === "admin";
+  const isProUser = Boolean(
+    isAdmin || (profile?.plan_tier && profile.plan_tier !== "basic"),
+  );
+  const cleanCredits = Math.max(0, Number(profile?.clean_credits ?? 0));
+
+  const handleGoToStudio = (e?: React.MouseEvent) => {
+    if (e) e.preventDefault();
     setShowStudioModal(true);
   };
 
@@ -44,26 +88,44 @@ export default function HomePage() {
     router.push("/studio");
   };
 
-  // Strictly separated slices for each section, synced with Admin visibility, Pro tier & order
-  const visibleTrendingTemplates = applyLiveTemplateSettings(
-    TRENDING_TEMPLATES,
-    templateSettings,
+  // Live synced template lists
+  const visibleTrendingTemplates = useMemo(
+    () => applyLiveTemplateSettings(TRENDING_TEMPLATES, templateSettings),
+    [templateSettings],
   );
-  const visibleFeaturedTemplates = applyLiveTemplateSettings(
-    FEATURED_TEMPLATES,
-    templateSettings,
+  const visibleFeaturedTemplates = useMemo(
+    () => applyLiveTemplateSettings(FEATURED_TEMPLATES, templateSettings),
+    [templateSettings],
   );
+  const visibleAllTemplates = useMemo(
+    () => applyLiveTemplateSettings(ALL_TEMPLATES, templateSettings),
+    [templateSettings],
+  );
+
+  // Strictly 6 cards per row + direct-redirect '>' arrow button
   const trendingTemplates: TemplateItem[] = visibleTrendingTemplates.slice(
     0,
-    4,
+    6,
   );
   const featuredTemplates: TemplateItem[] = visibleFeaturedTemplates.slice(
     0,
-    4,
+    6,
   );
 
+  // Resolve active Hero Spotlight templates
+  const spotlightTemplates = useMemo(
+    () => resolveSpotlightTemplates(spotlight, visibleAllTemplates),
+    [spotlight, visibleAllTemplates],
+  );
+
+  const hasActiveSpotlight = Boolean(
+    spotlight?.enabled && spotlightTemplates.length > 0,
+  );
+  const heroPrimary = spotlight?.primary_color || "#7c3aed";
+  const heroSecondary = spotlight?.secondary_color || "#6366f1";
+
   return (
-    <div className="min-h-screen bg-[#FDFDFF] text-slate-800 font-sans selection:bg-purple-500/20 selection:text-purple-950">
+    <div className="min-h-screen bg-[#FDFDFF] text-slate-800 font-sans selection:bg-purple-500/20 selection:text-purple-950 pb-20 md:pb-0 overflow-x-hidden">
       <StudioComingSoonModal
         isOpen={showStudioModal}
         onClose={() => setShowStudioModal(false)}
@@ -71,30 +133,87 @@ export default function HomePage() {
         isNavigating={isNavigatingToStudio}
       />
 
-      {/* 1. TOP ANNOUNCEMENT LINE */}
-      <div className="w-full bg-gradient-to-r from-purple-700 via-indigo-700 to-violet-700 text-white text-xs py-2 px-4 text-center font-medium shadow-sm flex items-center justify-center gap-2 flex-wrap">
-        <span className="hidden sm:inline-flex bg-white/20 text-white font-bold px-2 py-0.5 rounded-full text-[10px] tracking-wide uppercase">
-          GPU In-Browser Engine
-        </span>
-        <span className="text-[11px] sm:text-xs">
-          Instant 9:16 Reels with beat-synced cuts & zero cloud wait time.
-        </span>
-        <Link
-          href="/trends"
-          className="font-bold underline underline-offset-2 hover:text-purple-200 transition-colors ml-1 cursor-pointer text-[11px] sm:text-xs"
-        >
-          Try Free &rarr;
-        </Link>
-      </div>
+      <HomeProUpgradeDetector />
 
-      {/* 2. MAIN NAVBAR */}
-      <header className="sticky top-0 z-40 bg-white/90 backdrop-blur-md border-b border-slate-200/80">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
-          <Link href="/" className="flex items-center cursor-pointer">
-            <BrandLogo size="md" />
+      <IntelEraProductsModal
+        isOpen={showProductsModal}
+        onClose={() => setShowProductsModal(false)}
+      />
+
+      <MobileNavDrawer
+        isOpen={mobileMenuOpen}
+        onClose={() => setMobileMenuOpen(false)}
+        onOpenStudio={() => setShowStudioModal(true)}
+        onOpenProducts={() => setShowProductsModal(true)}
+      />
+
+      {/* 1. PRO-AWARE TOP ANNOUNCEMENT BAR */}
+      {isProUser ? (
+        <div className="w-full bg-gradient-to-r from-[#0B0F1A] via-[#171926] to-[#0B0F1A] border-b border-amber-400/25 text-amber-100 text-xs py-2 px-4 text-center font-medium shadow-sm flex items-center justify-center gap-2.5 flex-wrap">
+          <span className="inline-flex items-center gap-1 bg-gradient-to-r from-amber-400 to-yellow-500 text-slate-950 font-black px-2 py-0.5 rounded-full text-[10px] tracking-wide uppercase">
+            <Crown className="w-2.5 h-2.5 fill-slate-950" />
+            {isAdmin ? "Admin Workspace" : "Pro Workspace Active"}
+          </span>
+          <span className="text-[11px] sm:text-xs text-slate-200">
+            {isAdmin
+              ? "Unlimited watermark-free exports & all Pro templates unlocked."
+              : `${cleanCredits} watermark-free ${cleanCredits === 1 ? "export" : "exports"} ready · Pro templates & cloud drafts unlocked.`}
+          </span>
+          <Link
+            href="/drafts"
+            className="font-bold text-amber-300 underline underline-offset-2 hover:text-amber-200 transition-colors cursor-pointer text-[11px] sm:text-xs"
+          >
+            Open My Drafts &rarr;
           </Link>
+        </div>
+      ) : (
+        <div className="w-full bg-gradient-to-r from-purple-700 via-indigo-700 to-violet-700 text-white text-xs py-2 px-4 text-center font-medium shadow-sm flex items-center justify-center gap-2 flex-wrap">
+          <span className="hidden sm:inline-flex bg-white/20 text-white font-bold px-2 py-0.5 rounded-full text-[10px] tracking-wide uppercase">
+            GPU In-Browser Engine
+          </span>
+          <span className="text-[11px] sm:text-xs">
+            Instant 9:16 Reels with beat-synced cuts &amp; zero cloud wait time.
+          </span>
+          <Link
+            href="/trends"
+            className="font-bold underline underline-offset-2 hover:text-purple-200 transition-colors ml-1 cursor-pointer text-[11px] sm:text-xs"
+          >
+            Try Free &rarr;
+          </Link>
+        </div>
+      )}
 
-          <nav className="hidden md:flex items-center gap-8 text-sm font-semibold text-slate-600">
+      {/* 2. MAIN NAVBAR (Pro-Aware + Mobile Menu Trigger) */}
+      <header
+        className={`sticky top-0 z-40 backdrop-blur-xl border-b transition-colors ${
+          isProUser
+            ? "bg-white/95 border-amber-200/70"
+            : "bg-white/90 border-slate-200/80"
+        }`}
+      >
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              aria-label="Open menu"
+              className="md:hidden p-2 rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 cursor-pointer"
+            >
+              <Menu className="w-4 h-4" />
+            </button>
+
+            <Link href="/" className="flex items-center gap-2 cursor-pointer">
+              <BrandLogo size="md" />
+              {isProUser && !isAdmin && (
+                <span className="hidden sm:inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-gradient-to-r from-amber-400 via-yellow-400 to-amber-500 text-slate-950 text-[9px] font-black tracking-wider uppercase shadow-sm border border-amber-200">
+                  <Crown className="w-2.5 h-2.5 fill-slate-950" />
+                  PRO
+                </span>
+              )}
+            </Link>
+          </div>
+
+          <nav className="hidden md:flex items-center gap-7 text-sm font-semibold text-slate-600">
             <Link
               href="/trends"
               className="hover:text-purple-600 transition-colors cursor-pointer"
@@ -102,11 +221,18 @@ export default function HomePage() {
               Templates
             </Link>
             <button
+              type="button"
               onClick={handleGoToStudio}
               className="hover:text-purple-600 transition-colors cursor-pointer font-semibold"
             >
               Custom Studio
             </button>
+            <Link
+              href="#categories"
+              className="hover:text-purple-600 transition-colors cursor-pointer"
+            >
+              Categories
+            </Link>
             <Link
               href="#how-it-works"
               className="hover:text-purple-600 transition-colors cursor-pointer"
@@ -117,378 +243,370 @@ export default function HomePage() {
               href="/pricing"
               className="hover:text-amber-600 transition-colors cursor-pointer"
             >
-              Pricing
+              {isProUser ? "Top Up" : "Pricing"}
             </Link>
           </nav>
 
-          <div className="flex items-center gap-2.5 sm:gap-3">
+          <div className="flex items-center gap-2 sm:gap-3">
+            {isProUser && (
+              <Link
+                href="/drafts"
+                className="hidden md:inline-flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50/70 hover:bg-amber-100/80 text-amber-900 text-xs font-bold py-2 px-3 transition-colors cursor-pointer"
+              >
+                <FolderOpen className="w-3.5 h-3.5 text-amber-600" />
+                My Drafts
+              </Link>
+            )}
             <UserAccountMenu />
-            <Link
-              href="/trends"
-              className="hidden md:inline-flex items-center gap-2 rounded-xl bg-slate-900 hover:bg-purple-600 text-white text-xs font-bold py-2.5 px-4 transition-all duration-200 shadow-sm cursor-pointer"
-            >
-              Get Started
-              <ArrowRight className="w-3.5 h-3.5" />
-            </Link>
+            {!isProUser && (
+              <Link
+                href="/trends"
+                className="hidden md:inline-flex items-center gap-2 rounded-xl bg-slate-900 hover:bg-purple-600 text-white text-xs font-bold py-2.5 px-4 transition-all duration-200 shadow-sm cursor-pointer"
+              >
+                Get Started
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Link>
+            )}
           </div>
         </div>
       </header>
 
-      {/* 3. HERO SECTION */}
-      <section className="relative pt-10 pb-4 px-4 sm:px-6 text-center max-w-4xl mx-auto">
-        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-purple-50 border border-purple-200 text-purple-700 text-[11px] sm:text-xs font-bold mb-4 shadow-sm animate-in fade-in">
-          <Sparkles className="w-3.5 h-3.5 text-purple-600" />
-          <span>Hand-Crafted Rhythmic Presets</span>
-        </div>
+      {/* 3. DYNAMIC SPLIT / CENTERED HERO SECTION */}
+      <section className="relative pt-8 pb-6 sm:pt-10 sm:pb-10 px-4 sm:px-6 overflow-hidden">
+        {/* Subtle Theme-Tinted Ambient Hero Wash */}
+        <div
+          className="absolute inset-0 pointer-events-none transition-all duration-700"
+          style={{
+            background: hasActiveSpotlight
+              ? `radial-gradient(ellipse 55% 75% at 75% 45%, ${heroPrimary}14, transparent 70%), radial-gradient(ellipse 50% 65% at 20% 35%, ${heroSecondary}0c, transparent 70%)`
+              : "radial-gradient(ellipse 70% 60% at 50% 20%, rgba(124,58,237,0.08), transparent 70%)",
+          }}
+        />
 
-        <h1 className="text-4xl md:text-6xl font-black tracking-tight text-slate-950 leading-[1.15] md:leading-[1.12]">
-          Create{" "}
-          <span className="text-transparent bg-clip-text bg-gradient-to-r from-purple-600 via-indigo-600 to-pink-500">
-            Viral Reels
-          </span>{" "}
-          in Seconds
-        </h1>
+        <div className="relative z-10 max-w-7xl mx-auto">
+          {homeConfigLoading ? (
+            /* Zero-Jump Minimal Loading Skeleton */
+            <div className="grid grid-cols-1 lg:grid-cols-12 items-center gap-8 lg:gap-10 py-4">
+              <div className="lg:col-span-5 space-y-4">
+                <div className="h-6 w-36 rounded-full bg-slate-100 animate-pulse mx-auto lg:mx-0" />
+                <div className="h-14 w-4/5 rounded-2xl bg-slate-100 animate-pulse mx-auto lg:mx-0" />
+                <div className="h-12 w-full max-w-md rounded-xl bg-slate-100 animate-pulse mx-auto lg:mx-0" />
+                <div className="h-12 w-56 rounded-full bg-slate-100 animate-pulse mx-auto lg:mx-0" />
+              </div>
+              <div className="lg:col-span-7 h-[340px] sm:h-[380px] rounded-3xl bg-slate-100/80 animate-pulse" />
+            </div>
+          ) : hasActiveSpotlight && spotlight ? (
+            /* SPLIT HERO: Text Copy Left + 3D Rotating Carousel & Theme Info Bar Right */
+            <div className="grid grid-cols-1 lg:grid-cols-12 items-center gap-8 lg:gap-6">
+              {/* LEFT: Brand Copy, Feature Chips & Primary CTA */}
+              <motion.div
+                initial={{ opacity: 0, y: 14 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.4 }}
+                className="lg:col-span-5 text-center lg:text-left"
+              >
+                <div className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-purple-50 border border-purple-200/80 text-purple-700 text-xs font-bold mb-4 shadow-sm">
+                  <Sparkles className="w-3.5 h-3.5 text-purple-600" />
+                  <span>New Arrivals</span>
+                </div>
 
-        <p className="mt-4 text-sm md:text-base text-slate-500 max-w-2xl mx-auto font-normal px-2">
-          Start with hand-crafted templates. Let the engine sync your shots to
-          the beat, apply cinematic drift, and render instantly in your browser.
-        </p>
+                <h1 className="text-4xl sm:text-5xl xl:text-[3.4rem] font-black tracking-tight text-slate-950 leading-[1.08]">
+                  Create{" "}
+                  <span className="text-transparent bg-clip-text bg-gradient-to-r from-purple-600 via-indigo-600 to-fuchsia-600">
+                    Viral Reels
+                  </span>{" "}
+                  <br className="hidden sm:inline" />
+                  in Seconds
+                </h1>
 
-        {/* HERO CTA BUTTON */}
-        <div className="mt-6 flex items-center justify-center relative z-20 w-full sm:w-auto px-4 sm:px-0">
-          <Link
-            href="/trends"
-            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-purple-600 via-indigo-600 to-violet-600 hover:from-purple-500 hover:to-indigo-500 text-white text-sm font-bold py-3.5 sm:py-3 px-6 shadow-lg shadow-purple-600/25 transition-all hover:scale-[1.02] active:scale-95 cursor-pointer"
-          >
-            Explore Our Trending Templates
-            <ArrowRight className="w-4 h-4" />
-          </Link>
+                <p className="mt-4 text-sm sm:text-[15px] text-slate-500 max-w-md mx-auto lg:mx-0 leading-relaxed">
+                  Discover our latest templates and turn your clips into
+                  scroll-stopping reels with AI-powered edits, trending effects,
+                  and cinematic styles.
+                </p>
+
+                {/* 3 Compact Feature Chips */}
+                <div className="mt-5 flex flex-wrap items-center justify-center lg:justify-start gap-4 sm:gap-5">
+                  {HERO_FEATURES.map((feat) => {
+                    const Icon = feat.icon;
+                    return (
+                      <div
+                        key={feat.line1}
+                        className="flex items-center gap-2 text-left"
+                      >
+                        <div className="h-8 w-8 rounded-full bg-purple-50 border border-purple-200/80 text-purple-600 flex items-center justify-center flex-shrink-0 shadow-xs">
+                          <Icon className="w-4 h-4" />
+                        </div>
+                        <div className="text-[11px] font-bold text-slate-700 leading-tight">
+                          <div>{feat.line1}</div>
+                          <div className="text-slate-500 font-semibold">
+                            {feat.line2}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Primary CTA */}
+                <div className="mt-6 flex items-center justify-center lg:justify-start">
+                  <Link
+                    href="/trends"
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-full bg-gradient-to-r from-purple-600 via-violet-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white text-sm font-bold py-3.5 px-7 shadow-[0_12px_28px_-8px_rgba(124,58,237,0.55)] transition-all hover:scale-[1.02] active:scale-95 cursor-pointer"
+                  >
+                    Explore New Arrivals
+                    <ArrowRight className="w-4 h-4" />
+                  </Link>
+                </div>
+              </motion.div>
+
+              {/* RIGHT: 3D Rotating Carousel + Floating White Theme Info Bar */}
+              <motion.div
+                initial={{ opacity: 0, y: 16 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.45, delay: 0.08 }}
+                className="lg:col-span-7"
+              >
+                <HeroThemeSpotlight
+                  spotlight={spotlight}
+                  templates={spotlightTemplates}
+                />
+              </motion.div>
+            </div>
+          ) : (
+            /* CENTERED FALLBACK HERO (Automatically activates when Admin turns Spotlight OFF) */
+            <motion.div
+              initial={{ opacity: 0, y: 14 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.4 }}
+              className="pt-4 pb-2 text-center max-w-4xl mx-auto"
+            >
+              <div className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-purple-50 border border-purple-200/80 text-purple-700 text-xs font-bold mb-4 shadow-sm">
+                <Sparkles className="w-3.5 h-3.5 text-purple-600" />
+                <span>New Arrivals</span>
+              </div>
+
+              <h1 className="text-4xl md:text-6xl font-black tracking-tight text-slate-950 leading-[1.12]">
+                Create{" "}
+                <span className="text-transparent bg-clip-text bg-gradient-to-r from-purple-600 via-indigo-600 to-fuchsia-600">
+                  Viral Reels
+                </span>{" "}
+                in Seconds
+              </h1>
+
+              <p className="mt-4 text-sm md:text-base text-slate-500 max-w-2xl mx-auto font-normal px-2 leading-relaxed">
+                Discover our latest templates and turn your clips into
+                scroll-stopping reels with AI-powered edits, trending effects,
+                and cinematic styles.
+              </p>
+
+              <div className="mt-5 flex flex-wrap items-center justify-center gap-5 sm:gap-7">
+                {HERO_FEATURES.map((feat) => {
+                  const Icon = feat.icon;
+                  return (
+                    <div
+                      key={feat.line1}
+                      className="flex items-center gap-2 text-left"
+                    >
+                      <div className="h-8 w-8 rounded-full bg-purple-50 border border-purple-200/80 text-purple-600 flex items-center justify-center flex-shrink-0">
+                        <Icon className="w-4 h-4" />
+                      </div>
+                      <div className="text-[11px] font-bold text-slate-700 leading-tight">
+                        <div>{feat.line1}</div>
+                        <div className="text-slate-500 font-semibold">
+                          {feat.line2}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="mt-6 flex items-center justify-center relative z-20 w-full sm:w-auto px-4 sm:px-0">
+                <Link
+                  href="/trends"
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-full bg-gradient-to-r from-purple-600 via-violet-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white text-sm font-bold py-3.5 px-7 shadow-[0_12px_28px_-8px_rgba(124,58,237,0.55)] transition-all hover:scale-[1.02] active:scale-95 cursor-pointer"
+                >
+                  Explore New Arrivals
+                  <ArrowRight className="w-4 h-4" />
+                </Link>
+              </div>
+            </motion.div>
+          )}
         </div>
       </section>
 
-      {/* 4. TRENDING TEMPLATES ROW (Hover Video Previews + Audio Toggle + TT Thumbnails) */}
+      {/* 4. TRENDING TEMPLATES ROW (Compact 3-Col Mobile Grid | 6-Col Desktop Row) */}
       <section
         id="trending-templates"
-        className="pt-10 pb-6 px-4 sm:px-6 max-w-7xl mx-auto"
+        className="pt-5 pb-6 sm:pt-8 sm:pb-8 px-3.5 sm:px-6 max-w-7xl mx-auto"
       >
-        <div className="flex items-center justify-between mb-5">
+        <div className="flex items-end justify-between gap-2 sm:gap-3 mb-3.5 sm:mb-5">
           <div>
-            <h2 className="text-xl md:text-2xl font-black text-slate-900 tracking-tight flex items-center gap-2">
+            <h2 className="text-lg sm:text-xl md:text-2xl font-black text-slate-950 tracking-tight flex items-center gap-1.5 sm:gap-2">
               Trending Templates{" "}
-              <TrendingUp className="w-5 h-5 text-rose-500" />
+              <TrendingUp className="w-4 h-4 sm:w-5 sm:h-5 text-rose-500" />
             </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Hover any card to preview the beat cut &bull; Tap to customize
+            <p className="text-[11px] sm:text-xs text-slate-500 mt-0.5">
+              <span className="sm:hidden">
+                Hold any card to preview &bull; Tap to customize
+              </span>
+              <span className="hidden sm:inline">
+                Hover any card to preview the beat cut &bull; Tap to customize
+              </span>
             </p>
           </div>
 
           <Link
             href="/trends"
-            className="hidden sm:inline-flex items-center gap-1.5 text-xs font-bold text-rose-600 hover:text-rose-700 transition-colors cursor-pointer"
+            className="inline-flex items-center gap-0.5 sm:gap-1 text-[11px] sm:text-xs font-bold text-rose-600 hover:text-rose-700 transition-colors cursor-pointer whitespace-nowrap"
           >
-            View all {visibleTrendingTemplates.length} trends{" "}
-            <ChevronRight className="w-4 h-4" />
+            View all {visibleTrendingTemplates.length}
+            <ChevronRight className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
           </Link>
         </div>
 
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-4">
-          {trendingTemplates.map((tpl: TemplateItem) => (
-            <TemplateCard key={tpl.id} tpl={tpl} variant="trending" />
-          ))}
+        <div className="relative">
+          <div className="grid grid-cols-3 lg:grid-cols-6 gap-2 sm:gap-3.5">
+            {trendingTemplates.map((tpl: TemplateItem, idx) => (
+              <motion.div
+                key={tpl.id}
+                initial={{ opacity: 0, y: 16 }}
+                whileInView={{ opacity: 1, y: 0 }}
+                viewport={{ once: true, margin: "-30px" }}
+                transition={{ duration: 0.3, delay: idx * 0.04 }}
+              >
+                <TemplateCard tpl={tpl} variant="trending" compactMobile />
+              </motion.div>
+            ))}
+          </div>
 
-          {/* TRENDING EXPLORE CARD: Strictly routes to /trends */}
+          {/* Floating Direct-Redirect '>' Arrow Button -> /trends */}
           <Link
             href="/trends"
-            className="group relative flex flex-col items-center justify-center rounded-xl sm:rounded-2xl border-2 border-dashed border-rose-200 hover:border-rose-500 bg-rose-50/40 hover:bg-rose-50/80 transition-all duration-300 p-3 sm:p-5 text-center shadow-sm hover:shadow-xl sm:hover:-translate-y-2 min-h-[220px] sm:min-h-[330px] cursor-pointer"
+            aria-label="Explore all trending templates"
+            title="View all trending templates"
+            className="hidden sm:flex group absolute -right-3 xl:-right-5 top-1/2 -translate-y-1/2 z-30 h-11 w-11 rounded-full bg-white text-slate-900 border border-slate-200/90 shadow-xl shadow-slate-900/10 items-center justify-center hover:bg-rose-600 hover:text-white hover:border-rose-600 hover:scale-110 active:scale-95 transition-all cursor-pointer"
           >
-            <div className="h-10 w-10 sm:h-12 sm:w-12 rounded-2xl bg-white border border-rose-200 flex items-center justify-center text-rose-500 shadow-sm group-hover:scale-110 group-hover:bg-rose-500 group-hover:text-white transition-all duration-300 mb-2.5 sm:mb-3">
-              <TrendingUp className="w-5 h-5 sm:w-6 sm:h-6 stroke-[2.2]" />
-            </div>
-
-            <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-rose-500 mb-1">
-              Trending Vault
-            </span>
-            <h3 className="text-sm sm:text-base font-black text-slate-900 tracking-tight">
-              Explore Trends...
-            </h3>
-            <p className="text-[10px] sm:text-xs text-slate-500 mt-1 max-w-[150px]">
-              Discover viral audio trends and edit them instantly.
-            </p>
-
-            <div className="mt-3 sm:mt-4 inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-xl bg-white border border-rose-200 text-[10px] sm:text-xs font-bold text-rose-600 shadow-sm group-hover:bg-rose-500 group-hover:text-white group-hover:border-rose-500 transition-colors">
-              Browse Trends <ArrowRight className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
-            </div>
+            <ChevronRight className="w-5 h-5 stroke-[2.5] transition-transform group-hover:translate-x-0.5" />
           </Link>
+
+          {/* Mobile Quick Redirect Button */}
+          <div className="mt-3 sm:hidden">
+            <Link
+              href="/trends"
+              className="w-full py-2.5 px-4 rounded-xl bg-rose-50 border border-rose-200/80 text-rose-700 text-xs font-bold flex items-center justify-center gap-1.5"
+            >
+              Explore All {visibleTrendingTemplates.length} Trending Templates
+              <ArrowRight className="w-3.5 h-3.5" />
+            </Link>
+          </div>
         </div>
       </section>
 
-      {/* 5. FEATURED TEMPLATES ROW (Hover Video Previews + Audio Toggle + FT Thumbnails) */}
+      {/* 5. FEATURED TEMPLATES ROW (Compact 3-Col Mobile Grid | 6-Col Desktop Row) */}
       <section
         id="templates"
-        className="pt-6 pb-10 px-4 sm:px-6 max-w-7xl mx-auto"
+        className="pt-3 pb-7 sm:pt-6 sm:pb-10 px-3.5 sm:px-6 max-w-7xl mx-auto"
       >
-        <div className="flex items-center justify-between mb-5">
+        <div className="flex items-end justify-between gap-2 sm:gap-3 mb-3.5 sm:mb-5">
           <div>
-            <h2 className="text-xl md:text-2xl font-black text-slate-900 tracking-tight">
-              Featured Templates
+            <h2 className="text-lg sm:text-xl md:text-2xl font-black text-slate-950 tracking-tight flex items-center gap-1.5 sm:gap-2">
+              Featured Templates{" "}
+              <Compass className="w-4 h-4 sm:w-5 sm:h-5 text-purple-600" />
             </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Hover to preview video transitions &bull; Tap to customize photos
-              instantly
+            <p className="text-[11px] sm:text-xs text-slate-500 mt-0.5">
+              <span className="sm:hidden">
+                Hold any card to preview &bull; Tap to customize
+              </span>
+              <span className="hidden sm:inline">
+                Hover to preview video transitions &bull; Tap to customize
+                photos instantly
+              </span>
             </p>
           </div>
 
           <Link
             href="/templates"
-            className="hidden sm:inline-flex items-center gap-1.5 text-xs font-bold text-purple-600 hover:text-purple-700 transition-colors cursor-pointer"
+            className="inline-flex items-center gap-0.5 sm:gap-1 text-[11px] sm:text-xs font-bold text-purple-600 hover:text-purple-700 transition-colors cursor-pointer whitespace-nowrap"
           >
-            View all {visibleFeaturedTemplates.length} templates{" "}
-            <ChevronRight className="w-4 h-4" />
+            View all {visibleFeaturedTemplates.length}
+            <ChevronRight className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
           </Link>
         </div>
 
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-4">
-          {featuredTemplates.map((tpl: TemplateItem) => (
-            <TemplateCard key={tpl.id} tpl={tpl} variant="featured" />
-          ))}
+        <div className="relative">
+          <div className="grid grid-cols-3 lg:grid-cols-6 gap-2 sm:gap-3.5">
+            {featuredTemplates.map((tpl: TemplateItem, idx) => (
+              <motion.div
+                key={tpl.id}
+                initial={{ opacity: 0, y: 16 }}
+                whileInView={{ opacity: 1, y: 0 }}
+                viewport={{ once: true, margin: "-30px" }}
+                transition={{ duration: 0.3, delay: idx * 0.04 }}
+              >
+                <TemplateCard tpl={tpl} variant="featured" compactMobile />
+              </motion.div>
+            ))}
+          </div>
 
-          {/* FEATURED 5th CARD: Strictly routes to /templates */}
+          {/* Floating Direct-Redirect '>' Arrow Button -> /templates */}
           <Link
             href="/templates"
-            className="group relative flex flex-col items-center justify-center rounded-xl sm:rounded-2xl border-2 border-dashed border-purple-200 hover:border-purple-500 bg-purple-50/40 hover:bg-purple-50/80 transition-all duration-300 p-3 sm:p-5 text-center shadow-sm hover:shadow-xl sm:hover:-translate-y-2 min-h-[220px] sm:min-h-[330px] cursor-pointer"
+            aria-label="Explore all featured templates"
+            title="View all featured templates"
+            className="hidden sm:flex group absolute -right-3 xl:-right-5 top-1/2 -translate-y-1/2 z-30 h-11 w-11 rounded-full bg-white text-slate-900 border border-slate-200/90 shadow-xl shadow-slate-900/10 items-center justify-center hover:bg-purple-600 hover:text-white hover:border-purple-600 hover:scale-110 active:scale-95 transition-all cursor-pointer"
           >
-            <div className="h-10 w-10 sm:h-12 sm:w-12 rounded-2xl bg-white border border-purple-200 flex items-center justify-center text-purple-600 shadow-sm group-hover:scale-110 group-hover:bg-purple-600 group-hover:text-white transition-all duration-300 mb-2.5 sm:mb-3">
-              <Compass className="w-5 h-5 sm:w-6 sm:h-6 stroke-[2.2]" />
-            </div>
-
-            <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-purple-600 mb-1">
-              Template Vault
-            </span>
-            <h3 className="text-sm sm:text-base font-black text-slate-900 tracking-tight">
-              Explore More...
-            </h3>
-            <p className="text-[10px] sm:text-xs text-slate-500 mt-1 max-w-[150px]">
-              Discover 15+ viral beat-synced templates & transitions.
-            </p>
-
-            <div className="mt-3 sm:mt-4 inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-xl bg-white border border-purple-200 text-[10px] sm:text-xs font-bold text-purple-700 shadow-sm group-hover:bg-purple-600 group-hover:text-white group-hover:border-purple-600 transition-colors">
-              Browse All <ArrowRight className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
-            </div>
+            <ChevronRight className="w-5 h-5 stroke-[2.5] transition-transform group-hover:translate-x-0.5" />
           </Link>
+
+          {/* Mobile Quick Redirect Button */}
+          <div className="mt-3 sm:hidden">
+            <Link
+              href="/templates"
+              className="w-full py-2.5 px-4 rounded-xl bg-purple-50 border border-purple-200/80 text-purple-700 text-xs font-bold flex items-center justify-center gap-1.5"
+            >
+              Explore All {visibleFeaturedTemplates.length} Featured Templates
+              <ArrowRight className="w-3.5 h-3.5" />
+            </Link>
+          </div>
         </div>
       </section>
+
+      {/* DIVIDER LINE */}
+      <div className="max-w-7xl mx-auto px-6">
+        <hr className="border-t border-slate-200/80" />
+      </div>
+
+      {/* 6. EXPLORE TEMPLATES BY CATEGORY (Admin-Controlled 2-Row 16:9 Grid) */}
+      <HomeCategoryGrid
+        categories={homeCategories}
+        allActiveTemplates={visibleAllTemplates}
+        loading={homeConfigLoading}
+      />
+
+      {/* DIVIDER LINE */}
+      <div className="max-w-7xl mx-auto px-6">
+        <hr className="border-t border-slate-200/80" />
+      </div>
+
+      {/* 7. HOW CLIPS TO REEL WORKS (Responsive 16:9 Kinetic Video Player) */}
+      <HowItWorksVideo />
 
       {/* DIVIDER LINE */}
       <div className="max-w-7xl mx-auto px-6 py-2">
         <hr className="border-t border-slate-200/80" />
       </div>
 
-      {/* 6. VISUAL PIPELINE */}
-      <section
-        id="how-it-works"
-        className="py-8 px-4 sm:px-6 max-w-6xl mx-auto"
-      >
-        <div className="text-center max-w-xl mx-auto mb-8">
-          <div className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700 text-[11px] sm:text-xs font-bold mb-2">
-            <Zap className="w-3.5 h-3.5 text-indigo-600" />
-            <span>Instant GPU Pipeline</span>
-          </div>
-          <h2 className="text-2xl md:text-3xl font-black text-slate-950 tracking-tight">
-            How Clips to Reel Works
-          </h2>
-          <p className="text-xs md:text-sm text-slate-500 mt-1">
-            Drop your media on the left, let the AI route each frame to the
-            beat, and get your viral reel.
-          </p>
-        </div>
-
-        <div className="relative rounded-[2rem] border border-slate-200/90 bg-gradient-to-b from-white via-white/95 to-purple-50/20 p-5 md:p-8 shadow-xl shadow-purple-500/5 overflow-hidden">
-          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[480px] h-[220px] bg-purple-500/10 blur-[100px] pointer-events-none rounded-full" />
-
-          <div className="relative z-10 flex flex-col md:flex-row items-center justify-center w-full max-w-4xl mx-auto">
-            {/* LEFT IMAGE */}
-            <div className="w-[200px] sm:w-[240px] md:w-[270px] flex-shrink-0 z-20 flex justify-center md:justify-end">
-              <img
-                src="/left_panel.png"
-                alt="Upload Media Panel"
-                className="w-full h-auto object-contain drop-shadow-md rounded-2xl md:hover:scale-105 transition-transform duration-300"
-              />
-            </div>
-
-            {/* DESKTOP HORIZONTAL NEON LASER BRIDGE */}
-            <div className="hidden md:flex flex-1 w-full min-w-[140px] max-w-[320px] h-[220px] items-center justify-center md:-mx-2 z-10">
-              <svg
-                viewBox="0 0 200 120"
-                preserveAspectRatio="none"
-                fill="none"
-                xmlns="http://www.w3.org/2000/svg"
-                className="w-full h-full overflow-visible"
-              >
-                <defs>
-                  <linearGradient
-                    id="neonLaser1"
-                    x1="0%"
-                    y1="0%"
-                    x2="100%"
-                    y2="0%"
-                  >
-                    <stop offset="0%" stopColor="#C084FC" />
-                    <stop offset="50%" stopColor="#E879F9" />
-                    <stop offset="100%" stopColor="#818CF8" />
-                  </linearGradient>
-                  <linearGradient
-                    id="neonLaser2"
-                    x1="0%"
-                    y1="0%"
-                    x2="100%"
-                    y2="0%"
-                  >
-                    <stop offset="0%" stopColor="#818CF8" />
-                    <stop offset="50%" stopColor="#F472B6" />
-                    <stop offset="100%" stopColor="#A855F7" />
-                  </linearGradient>
-                  <filter
-                    id="neonLaserGlow"
-                    x="-20%"
-                    y="-20%"
-                    width="140%"
-                    height="140%"
-                  >
-                    <feGaussianBlur stdDeviation="3" result="blur" />
-                    <feMerge>
-                      <feMergeNode in="blur" />
-                      <feMergeNode in="SourceGraphic" />
-                    </feMerge>
-                  </filter>
-                </defs>
-                <path
-                  d="M 0 35 C 75 35, 125 55, 200 55"
-                  stroke="url(#neonLaser1)"
-                  strokeWidth="3"
-                  strokeLinecap="round"
-                  filter="url(#neonLaserGlow)"
-                />
-                <path
-                  d="M 0 60 C 65 60, 115 25, 200 35"
-                  stroke="url(#neonLaser2)"
-                  strokeWidth="3"
-                  strokeLinecap="round"
-                  filter="url(#neonLaserGlow)"
-                />
-                <path
-                  d="M 0 85 C 80 85, 120 75, 200 85"
-                  stroke="url(#neonLaser1)"
-                  strokeWidth="2.5"
-                  strokeLinecap="round"
-                  filter="url(#neonLaserGlow)"
-                  opacity="0.9"
-                />
-                <path
-                  d="M 0 60 L 95 60"
-                  stroke="#C084FC"
-                  strokeWidth="2"
-                  strokeDasharray="4 5"
-                  opacity="0.7"
-                />
-                <circle
-                  cx="95"
-                  cy="60"
-                  r="4.5"
-                  fill="#FFFFFF"
-                  stroke="#EC4899"
-                  strokeWidth="2.5"
-                />
-                <circle
-                  cx="130"
-                  cy="42"
-                  r="5"
-                  fill="#FFFFFF"
-                  stroke="#8B5CF6"
-                  strokeWidth="2.5"
-                />
-                <circle
-                  cx="155"
-                  cy="72"
-                  r="4.5"
-                  fill="#FFFFFF"
-                  stroke="#D946EF"
-                  strokeWidth="2.5"
-                />
-              </svg>
-            </div>
-
-            {/* MOBILE VERTICAL NEON LASER BRIDGE */}
-            <div className="flex md:hidden w-full h-[60px] items-center justify-center -my-2 z-10">
-              <svg
-                viewBox="0 0 100 140"
-                preserveAspectRatio="none"
-                fill="none"
-                className="h-full w-12 overflow-visible"
-              >
-                <defs>
-                  <linearGradient
-                    id="neonLaserVert"
-                    x1="0%"
-                    y1="0%"
-                    x2="0%"
-                    y2="100%"
-                  >
-                    <stop offset="0%" stopColor="#C084FC" />
-                    <stop offset="50%" stopColor="#F472B6" />
-                    <stop offset="100%" stopColor="#818CF8" />
-                  </linearGradient>
-                  <filter
-                    id="neonLaserGlowVert"
-                    x="-20%"
-                    y="-20%"
-                    width="140%"
-                    height="140%"
-                  >
-                    <feGaussianBlur stdDeviation="3" result="blur" />
-                    <feMerge>
-                      <feMergeNode in="blur" />
-                      <feMergeNode in="SourceGraphic" />
-                    </feMerge>
-                  </filter>
-                </defs>
-                <path
-                  d="M 50 0 L 50 140"
-                  stroke="url(#neonLaserVert)"
-                  strokeWidth="3"
-                  strokeLinecap="round"
-                  filter="url(#neonLaserGlowVert)"
-                />
-                <circle
-                  cx="50"
-                  cy="70"
-                  r="5"
-                  fill="#FFFFFF"
-                  stroke="#EC4899"
-                  strokeWidth="2.5"
-                />
-              </svg>
-            </div>
-
-            {/* RIGHT IMAGE */}
-            <div className="w-[200px] sm:w-[240px] md:w-[270px] flex-shrink-0 z-20 flex justify-center md:justify-start">
-              <img
-                src="/right_panel.png"
-                alt="Rendered Video Panel"
-                className="w-full h-auto object-contain drop-shadow-md rounded-2xl md:hover:scale-105 transition-transform duration-300"
-              />
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* DIVIDER LINE */}
-      <div className="max-w-7xl mx-auto px-6 py-4">
-        <hr className="border-t border-slate-200/80" />
-      </div>
-
-      {/* 7. CLIPS TO REEL PRO WORKSPACE CALLOUT */}
+      {/* 8. CLIPS TO REEL PRO WORKSPACE CALLOUT */}
       <section className="py-8 px-4 sm:px-6 max-w-7xl mx-auto">
-        <div className="rounded-3xl bg-slate-950 text-white p-6 sm:p-7 md:p-12 relative overflow-hidden shadow-2xl">
+        <motion.div
+          initial={{ opacity: 0, y: 18 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true, margin: "-50px" }}
+          transition={{ duration: 0.4 }}
+          className="rounded-3xl bg-slate-950 text-white p-6 sm:p-7 md:p-12 relative overflow-hidden shadow-2xl"
+        >
           <div className="absolute -top-24 -right-24 w-96 h-96 bg-purple-600/30 rounded-full blur-[120px] pointer-events-none" />
           <div className="absolute -bottom-24 -left-24 w-96 h-96 bg-indigo-600/20 rounded-full blur-[120px] pointer-events-none" />
 
@@ -511,6 +629,7 @@ export default function HomePage() {
 
             <div className="mt-6 flex flex-col sm:flex-row flex-wrap gap-4 items-center relative z-20">
               <button
+                type="button"
                 onClick={handleGoToStudio}
                 disabled={isNavigatingToStudio}
                 className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-purple-600 via-indigo-600 to-violet-600 hover:from-purple-500 hover:to-indigo-500 text-white text-sm font-bold py-3.5 sm:py-3 px-6 shadow-lg shadow-purple-600/30 transition-all active:scale-95 cursor-pointer disabled:opacity-75"
@@ -533,148 +652,309 @@ export default function HomePage() {
               </span>
             </div>
           </div>
-        </div>
+        </motion.div>
       </section>
 
-      {/* 8. CLEAN FOOTER */}
-      <footer className="border-t border-slate-200 bg-white mt-10">
-        <div className="max-w-7xl mx-auto px-6 py-10 sm:py-12">
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-8">
-            <div className="space-y-3">
-              <div className="flex items-center">
+      {/* 9. FOOTER (Dedicated Compact Mobile Footer + Untouched Desktop Footer) */}
+      <footer className="relative border-t border-slate-200/90 bg-gradient-to-b from-white via-[#FDFDFF] to-slate-50/90 mt-8 md:mt-12">
+        <div className="h-[2px] w-full bg-gradient-to-r from-transparent via-purple-500/40 to-transparent" />
+
+        {/* MOBILE-ONLY COMPACT FOOTER (< md) */}
+        <div className="md:hidden px-4 pt-7 pb-8 space-y-5">
+          {/* Brand + Full-Width Products Launcher */}
+          <div className="rounded-2xl bg-white border border-slate-200/80 p-4 shadow-xs space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <a
+                href="https://inteleraai.com/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center"
+                title="Visit IntelEra AI"
+              >
                 <img
                   src="/intelera-logo.png"
                   alt="IntelEra AI"
-                  className="h-8 sm:h-9 w-auto object-contain"
+                  className="h-9 w-auto object-contain"
                 />
-              </div>
-              <p className="text-xs text-slate-500 leading-relaxed font-normal pr-4">
+              </a>
+              <span className="px-2.5 py-1 rounded-full bg-purple-50 border border-purple-200/70 text-[10px] font-bold text-purple-700">
+                Hyderabad, India
+              </span>
+            </div>
+
+            <p className="text-[11.5px] text-slate-500 leading-relaxed">
+              Turn your photos and clips into viral, beat-matched vertical
+              videos in seconds.
+            </p>
+
+            <button
+              type="button"
+              onClick={() => setShowProductsModal(true)}
+              className="w-full inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl bg-purple-50 active:bg-purple-100 border border-purple-200/90 text-purple-800 text-xs font-bold transition-colors cursor-pointer"
+            >
+              <LayoutGrid className="w-3.5 h-3.5 text-purple-600" />
+              Explore IntelEra AI Products
+              <ArrowRight className="w-3.5 h-3.5 text-purple-500" />
+            </button>
+          </div>
+
+          {/* Explore Links — Clean 2-Column Grid */}
+          <div className="space-y-2">
+            <h4 className="text-[10px] font-black uppercase tracking-widest text-slate-400 px-1">
+              Explore
+            </h4>
+            <div className="grid grid-cols-2 gap-2 text-xs font-semibold text-slate-700">
+              <Link
+                href="/trends"
+                className="px-3 py-2.5 rounded-xl bg-white border border-slate-200/80 active:bg-slate-50 flex items-center justify-between"
+              >
+                <span>Trending</span>
+                <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+              </Link>
+              <Link
+                href="/templates"
+                className="px-3 py-2.5 rounded-xl bg-white border border-slate-200/80 active:bg-slate-50 flex items-center justify-between"
+              >
+                <span>Featured</span>
+                <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+              </Link>
+              <Link
+                href="#categories"
+                className="px-3 py-2.5 rounded-xl bg-white border border-slate-200/80 active:bg-slate-50 flex items-center justify-between"
+              >
+                <span>Categories</span>
+                <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+              </Link>
+              <Link
+                href="/pricing"
+                className="px-3 py-2.5 rounded-xl bg-white border border-slate-200/80 active:bg-slate-50 flex items-center justify-between"
+              >
+                <span>Pricing &amp; Pro</span>
+                <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+              </Link>
+              <Link
+                href="/drafts"
+                className="col-span-2 px-3 py-2.5 rounded-xl bg-white border border-slate-200/80 active:bg-slate-50 flex items-center justify-between"
+              >
+                <span className="flex items-center gap-1.5">
+                  <FolderOpen className="w-3.5 h-3.5 text-purple-600" />
+                  My Cloud Drafts
+                </span>
+                <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+              </Link>
+            </div>
+          </div>
+
+          {/* Support Quick-Action Strip */}
+          <div className="space-y-2.5">
+            <h4 className="text-[10px] font-black uppercase tracking-widest text-slate-400 px-1">
+              Support
+            </h4>
+            <div className="grid grid-cols-3 gap-2">
+              <a
+                href="https://wa.me/919014068181?text=Hi%20Clips%20to%20Reel%20team%2C%20I%20need%20help%20with%20Clips%20to%20Reel."
+                target="_blank"
+                rel="noopener noreferrer"
+                className="py-2.5 px-2 rounded-xl bg-emerald-50 active:bg-emerald-100 border border-emerald-200/90 text-emerald-800 text-[11px] font-bold flex flex-col items-center justify-center gap-1"
+              >
+                <MessageCircle className="w-4 h-4 text-emerald-600" />
+                WhatsApp
+              </a>
+              <a
+                href="tel:+919014068181"
+                className="py-2.5 px-2 rounded-xl bg-white active:bg-slate-50 border border-slate-200/90 text-slate-800 text-[11px] font-bold flex flex-col items-center justify-center gap-1"
+              >
+                <Phone className="w-4 h-4 text-purple-600" />
+                Call Us
+              </a>
+              <a
+                href="mailto:info@inteleraai.com"
+                className="py-2.5 px-2 rounded-xl bg-white active:bg-slate-50 border border-slate-200/90 text-slate-800 text-[11px] font-bold flex flex-col items-center justify-center gap-1"
+              >
+                <Mail className="w-4 h-4 text-purple-600" />
+                Email
+              </a>
+            </div>
+
+            <p className="text-[10.5px] text-slate-400 leading-relaxed flex items-start gap-1.5 px-1 pt-0.5">
+              <MapPin className="w-3 h-3 text-purple-500 flex-shrink-0 mt-0.5" />
+              <span>
+                4th Floor, Door Nos. 1-4A 1-4B, Serilingampally, Nallagandla Rd,
+                Gopanpalle, Hyderabad, TG 500046
+              </span>
+            </p>
+          </div>
+
+          {/* Compact Legal & Copyright Bar */}
+          <div className="pt-4 border-t border-slate-200/80 text-center space-y-2">
+            <div className="flex items-center justify-center gap-4 text-[11px] font-semibold text-slate-600">
+              <Link href="/privacy" className="hover:text-purple-600">
+                Privacy
+              </Link>
+              <span className="text-slate-300">&bull;</span>
+              <Link href="/terms" className="hover:text-purple-600">
+                Terms
+              </Link>
+              <span className="text-slate-300">&bull;</span>
+              <Link href="/refund-policy" className="hover:text-purple-600">
+                Refund Policy
+              </Link>
+            </div>
+            <p className="text-[10.5px] text-slate-400">
+              &copy; {new Date().getFullYear()}{" "}
+              <strong className="text-slate-600 font-bold">
+                Clips to Reel
+              </strong>{" "}
+              by IntelEra AI. All rights reserved.
+            </p>
+          </div>
+        </div>
+
+        {/* DESKTOP FOOTER (md+ — Untouched) */}
+        <div className="hidden md:block max-w-7xl mx-auto px-6 py-12 sm:py-14">
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-10 lg:gap-12 items-start">
+            {/* Column 1: Larger IntelEra AI Brand + Products Popup */}
+            <div className="md:col-span-5 space-y-4">
+              <a
+                href="https://inteleraai.com/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center"
+                title="Visit IntelEra AI"
+              >
+                <img
+                  src="/intelera-logo.png"
+                  alt="IntelEra AI"
+                  className="h-12 sm:h-14 w-auto object-contain"
+                />
+              </a>
+
+              <p className="text-xs sm:text-[13px] text-slate-500 leading-relaxed max-w-sm">
                 Turn your photos and clips into viral, beat-matched vertical
-                videos in seconds. Built for creators, agencies, and modern
+                videos in seconds. Built for creators, brands, and modern
                 marketing teams.
               </p>
+
+              <div className="pt-1">
+                <button
+                  type="button"
+                  onClick={() => setShowProductsModal(true)}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-purple-50 hover:bg-purple-100 border border-purple-200/90 text-purple-800 text-xs font-bold shadow-xs transition-all hover:-translate-y-0.5 cursor-pointer"
+                >
+                  <LayoutGrid className="w-3.5 h-3.5 text-purple-600" />
+                  Explore IntelEra AI Products
+                  <ArrowRight className="w-3.5 h-3.5 text-purple-500" />
+                </button>
+              </div>
             </div>
 
-            <div>
-              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-900 mb-3">
-                Contact Us
+            {/* Column 2: Clean Product Navigation */}
+            <div className="md:col-span-3 space-y-3.5">
+              <h4 className="text-[11px] font-black uppercase tracking-widest text-slate-900">
+                Explore
               </h4>
-              <ul className="space-y-2.5 text-xs text-slate-600">
-                <li className="flex items-center gap-2">
-                  <Mail className="w-3.5 h-3.5 text-purple-600 flex-shrink-0" />
-                  <a
-                    href="mailto:info@inteleraai.com"
-                    className="hover:text-purple-600 transition-colors font-medium truncate"
-                  >
-                    info@inteleraai.com
-                  </a>
-                </li>
-                <li className="flex items-center gap-2">
-                  <Phone className="w-3.5 h-3.5 text-purple-600 flex-shrink-0" />
-                  <a
-                    href="tel:+919014068181"
-                    className="hover:text-purple-600 transition-colors font-medium"
-                  >
-                    +91 9014068181
-                  </a>
-                </li>
-                <li className="flex items-start gap-2 text-[11px] leading-relaxed text-slate-500 pr-4">
-                  <MapPin className="w-3.5 h-3.5 text-purple-600 flex-shrink-0 mt-0.5" />
-                  <span>
-                    4th Floor, Door Nos. 1-4A 1-4B, Serilingampally, Nallagandla
-                    Rd, Gopanpalle, Hyderabad, Telangana 500046
-                  </span>
-                </li>
-              </ul>
-            </div>
-
-            <div>
-              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-900 mb-3">
-                Templates
-              </h4>
-              <ul className="space-y-2 text-xs text-slate-500 font-medium">
+              <ul className="space-y-2.5 text-xs sm:text-[13px] text-slate-600 font-medium">
                 <li>
                   <Link
-                    href="/preset/seamless-swap"
-                    className="hover:text-purple-600 transition-colors cursor-pointer"
+                    href="/trends"
+                    className="hover:text-purple-600 transition-colors"
                   >
-                    Seamless Interior Swap
-                  </Link>
-                </li>
-                <li>
-                  <Link
-                    href="/preset/groove-swap"
-                    className="hover:text-purple-600 transition-colors cursor-pointer"
-                  >
-                    110 BPM Groove Swap
-                  </Link>
-                </li>
-                <li>
-                  <Link
-                    href="/preset/speed-ramp-drift"
-                    className="hover:text-purple-600 transition-colors cursor-pointer"
-                  >
-                    Speed Ramp Drift
-                  </Link>
-                </li>
-                <li>
-                  <Link
-                    href="/preset/minimal-cinematic"
-                    className="hover:text-purple-600 transition-colors cursor-pointer"
-                  >
-                    Minimal Cinematic
+                    Trending Templates
                   </Link>
                 </li>
                 <li>
                   <Link
                     href="/templates"
-                    className="hover:text-purple-600 transition-colors text-left cursor-pointer"
+                    className="hover:text-purple-600 transition-colors"
                   >
-                    All Presets Vault
+                    Featured Vault
+                  </Link>
+                </li>
+                <li>
+                  <Link
+                    href="#categories"
+                    className="hover:text-purple-600 transition-colors"
+                  >
+                    Browse Categories
+                  </Link>
+                </li>
+                <li>
+                  <Link
+                    href="/pricing"
+                    className="hover:text-purple-600 transition-colors"
+                  >
+                    Pricing &amp; Pro Pack
+                  </Link>
+                </li>
+                <li>
+                  <Link
+                    href="/drafts"
+                    className="hover:text-purple-600 transition-colors"
+                  >
+                    My Cloud Drafts
                   </Link>
                 </li>
               </ul>
             </div>
 
-            <div>
-              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-900 mb-3">
-                Workspace
+            {/* Column 3: Contact & Support */}
+            <div className="md:col-span-4 space-y-3.5">
+              <h4 className="text-[11px] font-black uppercase tracking-widest text-slate-900">
+                Contact &amp; Support
               </h4>
-              <ul className="space-y-2 text-xs text-slate-500 font-medium">
-                <li>
-                  <button
-                    onClick={handleGoToStudio}
-                    className="hover:text-purple-600 transition-colors cursor-pointer text-left font-medium"
-                  >
-                    Clips to Reel Editor
-                  </button>
-                </li>
-                <li>
-                  <button
-                    onClick={handleGoToStudio}
-                    className="hover:text-purple-600 transition-colors cursor-pointer text-left font-medium"
-                  >
-                    Motion Combos
-                  </button>
-                </li>
-                <li>
-                  <button
-                    onClick={handleGoToStudio}
-                    className="hover:text-purple-600 transition-colors cursor-pointer text-left font-medium"
-                  >
-                    Instagram Safe-Zone
-                  </button>
-                </li>
-              </ul>
+
+              <div className="rounded-2xl bg-white border border-slate-200/80 p-4 shadow-xs space-y-3">
+                <ul className="space-y-2.5 text-xs text-slate-600">
+                  <li className="flex items-center gap-2.5">
+                    <Mail className="w-3.5 h-3.5 text-purple-600 flex-shrink-0" />
+                    <a
+                      href="mailto:info@inteleraai.com"
+                      className="hover:text-purple-600 transition-colors font-semibold truncate"
+                    >
+                      info@inteleraai.com
+                    </a>
+                  </li>
+                  <li className="flex items-center gap-2.5">
+                    <Phone className="w-3.5 h-3.5 text-purple-600 flex-shrink-0" />
+                    <a
+                      href="tel:+919014068181"
+                      className="hover:text-purple-600 transition-colors font-semibold"
+                    >
+                      +91 9014068181
+                    </a>
+                  </li>
+                  <li className="flex items-start gap-2.5 text-[11px] leading-relaxed text-slate-500">
+                    <MapPin className="w-3.5 h-3.5 text-purple-600 flex-shrink-0 mt-0.5" />
+                    <span>
+                      4th Floor, Door Nos. 1-4A 1-4B, Serilingampally,
+                      Nallagandla Rd, Gopanpalle, Hyderabad, Telangana 500046
+                    </span>
+                  </li>
+                </ul>
+
+                <a
+                  href="https://wa.me/919014068181?text=Hi%20Clips%20to%20Reel%20team%2C%20I%20need%20help%20with%20Clips%20to%20Reel."
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200/90 text-emerald-800 text-xs font-bold transition-colors"
+                >
+                  <MessageCircle className="w-3.5 h-3.5 text-emerald-600" />
+                  Chat on WhatsApp Support
+                </a>
+              </div>
             </div>
           </div>
 
-          <div className="mt-10 pt-5 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-400 gap-3 text-center sm:text-left">
+          {/* Bottom Legal & Copyright Bar */}
+          <div className="mt-10 pt-6 border-t border-slate-200/70 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-500 gap-3 text-center sm:text-left">
             <p>
-              &copy; {new Date().getFullYear()} Clips to Reel. Powered by
-              IntelEra AI. All rights reserved.
+              &copy; {new Date().getFullYear()}{" "}
+              <strong className="text-slate-700 font-bold">
+                Clips to Reel
+              </strong>
+              . Powered by IntelEra AI. All rights reserved.
             </p>
-            <div className="flex items-center gap-4">
+            <div className="flex items-center gap-5 flex-wrap justify-center font-medium">
               <Link
                 href="/privacy"
                 className="hover:text-purple-600 transition-colors"
@@ -687,11 +967,18 @@ export default function HomePage() {
               >
                 Terms of Service
               </Link>
-              <span>Built for creators &amp; developers.</span>
+              <Link
+                href="/refund-policy"
+                className="hover:text-purple-600 transition-colors"
+              >
+                Refund Policy
+              </Link>
             </div>
           </div>
         </div>
       </footer>
+
+      <MobileBottomNav />
     </div>
   );
 }
